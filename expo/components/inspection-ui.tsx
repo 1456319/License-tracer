@@ -8,8 +8,8 @@ import { HeaderActions, platformStackOptions } from '@/components/native';
 import { readable } from '@/lib/layout';
 import { symbolProps } from '@/lib/symbols';
 import { useThemeColors } from '@/lib/theme';
-import { type Finding, packages, useInspection } from '@/lib/inspection';
-import { locationLabel } from '@/lib/scan-report';
+import { type Finding, useInspection } from '@/lib/inspection';
+import { type InspectionPackage, locationLabel } from '@/lib/scan-report';
 
 export function Icon({ name, size = 22, color, android }: { name: SFSymbol; size?: number; color?: ColorValue; android?: AndroidSymbol }) {
   const c = useThemeColors();
@@ -49,9 +49,8 @@ export function SampleNotice({ compact = false, appId }: { compact?: boolean; ap
     <Text className="flex-1 text-[13px] leading-[19px] text-muted-foreground">{report ? `Static APK references. ${report.methodsScanned.toLocaleString()} methods inspected across ${report.dexEntries.length} DEX files. Not proof of execution or complete coverage.` : compact ? 'Example APK · read-only evidence' : 'Sample workspace. These are illustrative methods, not results from an imported APK.'}</Text>
   </View>;
 }
-export function PackageIdentity({ appId, trailing = false }: { appId: string; trailing?: boolean }) {
+export function PackageIdentity({ app, trailing = false }: { app: InspectionPackage; trailing?: boolean }) {
   const c = useThemeColors();
-  const app = packages.find(p => p.id === appId) ?? packages[0];
   return <View className="flex-row items-center gap-item">
     <View className="w-[52px] h-[52px] rounded-control bg-secondary items-center justify-center"><Icon name={app.icon} size={26} color={c.primary} /></View>
     <View className="flex-1 gap-inline"><Text className="text-[17px] font-semibold text-foreground">{app.name}</Text><Text className="text-[12px] text-muted-foreground font-mono">{app.packageName}</Text></View>

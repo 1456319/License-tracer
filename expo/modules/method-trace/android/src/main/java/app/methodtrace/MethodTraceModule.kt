@@ -77,7 +77,11 @@ class MethodTraceModule : Module() {
         rootProcess = process
         try {
           if (!process.waitFor(30, TimeUnit.SECONDS)) { process.destroyForcibly(); "timeout" }
-          else if (process.exitValue() == 0 && process.inputStream.bufferedReader().use { it.readText().take(4096) }.contains("uid=0")) "granted"
+          else if (process.exitValue() == 0 && process.inputStream.bufferedReader().use { reader ->
+            val buffer = CharArray(4096)
+            val size = reader.read(buffer)
+            size > 0 && Regex("""(?m)^uid=0(?:\(|\s|$)""").containsMatchIn(String(buffer, 0, size))
+          }) "granted"
           else "denied"
         } finally { rootProcess = null; process.destroy() }
       } catch (_: Exception) { "unavailable" }
@@ -153,9 +157,14 @@ class MethodTraceModule : Module() {
               @Suppress("UNCHECKED_CAST")
               report["limitations"] = (report["limitations"] as List<String>) + "Only the selected APK was inspected. Other split APKs, if any, were not supplied."
             }
+            if (cancelled.get()) throw DexScanner.ScanStopped("cancelled")
             promise.resolve(report)
           } catch (e: DexScanner.ScanStopped) {
             promise.reject(e.message, "The scan did not complete.", null)
+          } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            promise.reject("apk_unreadable", "The selected app is no longer available.", null)
+          } catch (_: SecurityException) {
+            promise.reject("apk_unreadable", "Android denied access to this APK.", null)
           } catch (_: OutOfMemoryError) {
             promise.reject("memory_limit", "This APK exceeds the available analysis memory.", null)
           } catch (_: Exception) {

@@ -1,9 +1,35 @@
+import Constants from 'expo-constants';
 import { Linking, Pressable, Text, View } from 'react-native';
 import { Page, Icon, SectionTitle } from '@/components/inspection-ui';
 import { useThemeColors } from '@/lib/theme';
+import { nativeInspection, nativeUnavailableReason } from '@/lib/native-inspection';
 import { useToast } from '@/components/ui/Toast';
+
 export default function AboutScreen() {
   const c = useThemeColors();
   const toast = useToast();
-  return <Page><View className="px-margin gap-group pt-inset"><View className="flex-row gap-item items-center"><Icon name="scope" color={c.primary} size={32} /><Text className="text-[28px] font-semibold tracking-[-1px] text-foreground">method trace.</Text></View><View className="gap-item"><Text className="text-[22px] font-semibold text-foreground">Evidence, not guesswork.</Text><Text className="text-[15px] text-muted-foreground leading-[23px]">Method Trace is an Android-oriented inspection interface for understanding licensing state, activity exits, and lifecycle behavior in software you are allowed to inspect.</Text></View><View><SectionTitle title="What works in this version" /><Text className="text-[15px] text-muted-foreground leading-[25px]">Browse three sample packages, search and filter example findings, inspect exact example methods and call paths, and save findings on this device.</Text></View><View><SectionTitle title="What is not connected" /><Text className="text-[15px] text-muted-foreground leading-[25px]">Real APK importing and decompilation, root access, installed-app discovery, runtime tracing, and MP Manager’s Android engine are not part of this interface demo.</Text></View><View><SectionTitle title="Source project" /><Text className="text-[15px] text-muted-foreground leading-[25px]">MP Manager by Abdurazaaq Mohammed is the requested base for a future native integration. Its repository declares GPL-3.0. No MP Manager source code has been incorporated into this interface.</Text><Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://github.com/AbdurazaaqMohammed/MP-Manager').catch(() => toast.show({ message: 'Could not open GitHub. Try again.' }))} className="min-h-[52px] mt-inset rounded-control bg-secondary px-inset flex-row items-center gap-item active:opacity-70"><Text className="flex-1 text-[15px] text-primary font-semibold">View MP Manager on GitHub</Text><Icon name="arrow.up.right" android="open_in_new" size={20} color={c.primary} /></Pressable></View><Text className="text-[13px] leading-[21px] text-muted-foreground">All packages, Java snippets, findings, dates, and method traces shown here are illustrative examples, not analysis results from real applications.</Text></View></Page>;
+  return <Page><View className="px-margin gap-group pt-inset">
+    <View className="flex-row gap-item items-center">
+      <Icon name="scope" color={c.primary} size={32} />
+      <Text className="text-[26px] font-semibold text-foreground">Method Trace {Constants.expoConfig?.version}</Text>
+    </View>
+    <View>
+      <SectionTitle title="Inspect a package" />
+      <Text className="text-[15px] text-muted-foreground leading-[23px]">{nativeInspection
+        ? 'Import an APK or select a visible, readable installed app. The Android scanner indexes direct references to selected billing, licensing and exit APIs in DEX bytecode.'
+        : nativeUnavailableReason}</Text>
+    </View>
+    <View>
+      <SectionTitle title="How to read the evidence" />
+      <Text className="text-[15px] text-muted-foreground leading-[23px]">Each finding represents one instruction. A method can contain several. Offsets are measured in DEX code units. Debug lines are optional. Direct callers are independent references. They do not establish a runtime sequence, a failed license check or a crash.</Text>
+    </View>
+    <View>
+      <SectionTitle title="Limits and privacy" />
+      <Text className="text-[15px] text-muted-foreground leading-[23px]">Use only apps you own or are authorized to inspect. Reports and bookmarks stay on this device. Examples contain invented source code. Real reports show static references. This app does not modify APKs, decompile Java, analyze cryptographic checks or trace runtime behavior.</Text>
+    </View>
+    <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://github.com/1456319/License-tracer').catch(() => toast.show({ message: 'Could not open GitHub.' }))} className="min-h-[52px] rounded-control bg-secondary px-inset flex-row items-center gap-item">
+      <Text className="flex-1 text-[15px] text-primary font-semibold">Project on GitHub</Text>
+      <Icon name="arrow.up.right" android="open_in_new" size={20} color={c.primary} />
+    </Pressable>
+  </View></Page>;
 }

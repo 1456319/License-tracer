@@ -1,0 +1,190 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createInspectionStore, visiblePackages } from '../lib/inspection-store.ts';
+import { filterFindings, isScanReport, locationLabel, MAX_REPORT_CHARACTERS, retainReports } from '../lib/scan-report.ts';
+
+function report(id = 'apk-1', installed = false) {
+  const dexEntry = 'apk[0]/classes.dex';
+  return {
+    app: { id, packageName: 'app.methodtrace.fixture', name: 'Fixture', origin: 'apk', version: '1',
+      size: '1 MB', icon: 'shippingbox', date: '2026-12-24T00:00:00Z', file: 'fixture.apk' },
+    installed, methodsScanned: 3, elapsedMs: 10, dexEntries: [dexEntry], limitations: [],
+    device: { model: 'Test', apiLevel: 35 },
+    findings: [{ id: id + '-0', appId: id, category: 'Self-closing', method: 'close()', owner: 'Main',
+      signature: 'LMain;->close()V', file: 'Main.java', line: null, source: ['close()'], origin: 'apk',
+      instructionOffset: 0, dexEntry, explanation: 'Example', evidence: 'Activity.finish()',
+      callersTruncated: false, callers: [{ method: 'done()', owner: 'Main', note: 'Direct' }] }],
+  };
+}
+
+function setup(overrides = {}, initial = null) {
+  const calls = [];
+  let raw = initial;
+  let progress;
+  const storage = {
+    async getItem() { return raw; },
+    async setItem(key, data) { calls.push(['write', key]); raw = data; },
+  };
+  const engine = {
+    addListener(event, fn) {
+      assert.equal(event, 'onProgress');
+      progress = fn;
+      return { remove() { calls.push('removed'); } };
+    },
+    async pickApk() { calls.push('picker'); return 'content://fixture'; },
+    async analyze(source, installed) { calls.push([source, installed]); return report('apk-1', installed); },
+    async requestRoot() { calls.push('root'); return 'denied'; },
+    cancel() { calls.push('cancel'); },
+    ...overrides,
+  };
+  const store = createInspectionStore(storage, overrides === null ? null : engine, 'missing engine', e => e.message);
+  return { store, engine, storage, calls, progress: p => progress(p), persisted: () => raw };
+}
+
+test('import → direct evidence → save → restart while examples are hidden', async () => {
+  const { store, calls, persisted } = setup();
+  assert.equal(await store.inspectApk(), false);
+  await store.load();
+  store.setSamplesVisible(false);
+  assert.deepEqual(visiblePackages(store.getState()), []);
+  assert.equal(await store.inspectApk(), true);
+  assert.equal(calls.includes('picker'), true);
+  assert.ok(calls.some(c => c[0] === 'content://fixture' && c[1] === false));
+  assert.ok(calls.includes('removed'));
+  assert.ok(!calls.includes('root'));
+  store.saveFinding('apk-1-0');
+  await store.flush();
+  const restored = setup({}, persisted()).store;
+  await restored.load();
+  const state = restored.getState();
+  assert.deepEqual(visiblePackages(state).map(p => p.id), ['apk-1']);
+  assert.equal(state.selectedAppId, 'apk-1');
+  const found = filterFindings(state.reports[0].findings, 'apk-1', 'Saved', ' CLOSE ', state.saved);
+  assert.equal(found.length, 1);
+  assert.match(locationLabel(found[0]), /offset 0x0 · no Java line/);
+  assert.deepEqual(filterFindings(found, 'apk-1', 'Licensing'), []);
+  restored.choosePackage('atlas');
+  assert.equal(restored.getState().selectedAppId, 'apk-1');
+  restored.setSamplesVisible(true);
+  restored.choosePackage('atlas');
+  restored.setSamplesVisible(false);
+  assert.equal(restored.getState().selectedAppId, 'apk-1');
+});
+
+test('installed scan binds the selection and never asks for root or opens the picker', async () => {
+  const { store, calls, engine } = setup();
+  await store.load();
+  assert.equal(await store.inspectApk('app.methodtrace.fixture'), true);
+  assert.deepEqual(calls[0], ['app.methodtrace.fixture', true]);
+  assert.equal(store.getState().root, 'unchecked');
+  const previous = store.getState().reports;
+  assert.equal(await store.inspectApk('app.different'), false);
+  assert.equal(store.getState().reports, previous);
+  assert.equal(store.getState().scanError, 'invalid_report');
+  engine.analyze = async () => report('apk-2', false);
+  assert.equal(await store.inspectApk('app.methodtrace.fixture'), false);
+  assert.equal(store.getState().reports, previous);
+  await store.checkRoot();
+  assert.equal(store.getState().root, 'denied');
+  assert.equal(await store.inspectApk(), true);
+});
+
+test('picker dismissal, failed scanner, missing module and listener failures do not create reports', async () => {
+  for (const overrides of [null, { pickApk: async () => null }, { analyze: async () => { throw Error('no_dex'); } },
+    { addListener() { throw Error('listener'); } }, { analyze: async () => ({}) }]) {
+    const { store, persisted } = setup(overrides);
+    await store.load();
+    assert.equal(await store.inspectApk(), false);
+    assert.equal(store.getState().scanning, false);
+    assert.equal(store.getState().progress, null);
+    assert.deepEqual(store.getState().reports, []);
+    assert.equal(persisted(), null);
+  }
+});
+
+test('progress, concurrent taps, cancellation and a late successful native result', async () => {
+  const { store, progress, engine, calls, persisted } = setup();
+  await store.load();
+  await store.inspectApk();
+  await store.flush();
+  const before = persisted();
+  const deferred = Promise.withResolvers();
+  engine.analyze = () => deferred.promise;
+  const scan = store.inspectApk('app.methodtrace.fixture');
+  progress({ stage: 'test', current: 1, total: 2 });
+  assert.equal(store.getState().progress.stage, 'test');
+  assert.equal(await store.inspectApk(), false);
+  store.cancelScan();
+  deferred.resolve(report('apk-2', true));
+  assert.equal(await scan, false);
+  assert.equal(store.getState().scanError, 'cancelled');
+  assert.equal(store.getState().scanning, false);
+  assert.ok(calls.includes('cancel'));
+  await store.flush();
+  assert.equal(before, persisted());
+  assert.equal(await store.inspectApk('app.methodtrace.fixture'), true);
+});
+
+test('cancel during picker prevents analysis even if Android supplies a URI', async () => {
+  const { store, calls } = setup();
+  await store.load();
+  const scan = store.inspectApk();
+  store.cancelScan();
+  assert.equal(await scan, false);
+  assert.deepEqual(calls, ['picker', 'cancel', 'removed']);
+});
+
+test('empty results are valid, damaged findings, duplicate IDs and invalid locations are rejected', () => {
+  assert.ok(isScanReport({ ...report(), findings: [] }));
+  assert.ok(isScanReport(JSON.parse(JSON.stringify(report()))));
+  for (const change of [{ origin: 'sample' }, { category: ['Licensing'] }, { id: 'atlas-exit' },
+    { instructionOffset: -1 }, { dexEntry: 'bogus' }, { appId: 'apk-2' }, { line: -5 },
+    { callers: Array(101).fill(report().findings[0].callers[0]) }, { source: [] }]) {
+    const r = report();
+    Object.assign(r.findings[0], change);
+    assert.equal(isScanReport(r), false);
+  }
+  const r = report();
+  r.findings.push(r.findings[0]);
+  assert.equal(isScanReport(r), false);
+});
+
+test('three-report cap prunes bookmarks and preserves sample visibility choice', async () => {
+  let n = 0;
+  const { store } = setup({ analyze: async () => report('apk-' + ++n) });
+  await store.load();
+  for (let i = 1; i <= 4; i++) {
+    await store.inspectApk();
+    store.saveFinding('apk-' + i + '-0');
+  }
+  assert.deepEqual(store.getState().reports.map(r => r.app.id), ['apk-4', 'apk-3', 'apk-2']);
+  assert.deepEqual(store.getState().saved, ['apk-2-0', 'apk-3-0', 'apk-4-0']);
+  const large = report('apk-5');
+  large.limitations = ['x'.repeat(MAX_REPORT_CHARACTERS - 1000)];
+  assert.equal(retainReports(store.getState().reports, large).length, 1);
+  large.limitations.push('x'.repeat(1500));
+  assert.throws(() => retainReports([], large), /report_limit/);
+});
+
+test('rehydration drops malformed rows, duplicates and stale selections', async () => {
+  const { store } = setup({}, JSON.stringify({ reports: [null, report(), report()], saved: ['stale', 'apk-1-0', 'apk-1-0'], samplesVisible: false, selectedAppId: 'atlas' }));
+  await store.load();
+  assert.equal(store.getState().reports.length, 1);
+  assert.equal(store.getState().selectedAppId, 'apk-1');
+  assert.deepEqual(store.getState().saved, ['apk-1-0']);
+});
+
+test('read or write errors are visible and do not break later saves', async () => {
+  const { store, storage } = setup({}, 'bad json');
+  await store.load();
+  assert.ok(store.getState().storageError);
+  const write = storage.setItem;
+  storage.setItem = async () => { throw Error('disk full'); };
+  await store.inspectApk();
+  await store.flush();
+  assert.ok(store.getState().storageError);
+  storage.setItem = write;
+  store.saveFinding('apk-1-0');
+  await store.flush();
+  assert.equal(store.getState().storageError, false);
+});

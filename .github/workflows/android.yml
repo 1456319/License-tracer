@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.head_ref || github.ref_name }}
+  group: android-preview-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -36,7 +36,8 @@ jobs:
       - name: Install and test
         run: |
           bun install --frozen-lockfile
-          bun test lib
+          bun test ./lib
+          node --test tests/*.test.mjs
           bun run typecheck
       - name: Generate Android app and check module discovery
         run: |
@@ -48,7 +49,7 @@ jobs:
           NODE_ENV: production
         run: |
           cd android
-          ./gradlew :app:assembleRelease --stacktrace --max-workers=2
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --stacktrace --max-workers=2
       - name: Verify embedded application, module and scanner
         run: |
           python3 - <<'PY'
@@ -73,3 +74,31 @@ jobs:
           name: Method-Trace-${{ github.sha }}
           path: expo/Method-Trace-*.apk
           if-no-files-found: error
+
+  emulator:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Method-Trace-${{ github.sha }}
+          path: expo
+      - name: Create synthetic APK
+        run: bash expo/tests/android/build-fixture.sh expo/fixture
+      - name: Enable emulator acceleration on the disposable runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise installed app selection, evidence and persistence
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: cd expo && python3 tests/android/smoke.py

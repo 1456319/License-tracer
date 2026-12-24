@@ -1,19 +1,27 @@
 import { Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { GlassButton } from '@/components/ui/GlassButton';
+import { AnalysisActions, AnalysisButton } from '@/components/analysis-actions';
 import { Icon, Page, SectionTitle } from '@/components/inspection-ui';
+import { checkRoot, useInspection } from '@/lib/inspection';
+import { nativeInspection, rootLabels } from '@/lib/native-inspection';
 import { useThemeColors } from '@/lib/theme';
+
 export default function ConnectionScreen() {
   const c = useThemeColors();
+  const state = useInspection();
+  const device = nativeInspection?.device();
   return <Page><View className="px-margin gap-group pt-inset">
-    <View className="bg-secondary rounded-hero w-[80px] h-[80px] items-center justify-center"><Icon name="iphone" size={36} color={c.primary} /></View>
-    <View className="gap-item"><Text className="text-[28px] leading-[34px] font-semibold text-foreground">{'The interface is ready.\nThe engine is next.'}</Text><Text className="text-[15px] leading-[23px] text-muted-foreground">This version explores bundled example methods. It does not read installed apps, scan APKs, or request root access.</Text></View>
-    <View><SectionTitle title="Needed for real Android analysis" />{[
-      ['1', 'Native APK reader', 'Connect MP Manager’s Java and native APK tools to load DEX and resources.'],
-      ['2', 'Method evidence engine', 'Build static references and source mappings. Obfuscation and native code can limit coverage; no tool can promise to find every path.'],
-      ['3', 'Explicit root permission', 'A rooted Android device must authorize privileged access. Nothing here currently runs as root.'],
-    ].map(([number, title, description]) => <View key={number} className="flex-row gap-inset py-inset"><View className="w-[32px] h-[32px] rounded-control bg-secondary items-center justify-center"><Text className="text-[13px] text-primary font-semibold">{number}</Text></View><View className="flex-1 gap-stack"><Text className="text-[15px] text-foreground font-semibold">{title}</Text><Text className="text-[13px] text-muted-foreground leading-[21px]">{description}</Text></View></View>)}</View>
-    <View className="bg-muted p-inset rounded-card gap-stack"><Text className="text-[15px] text-foreground font-medium">Read-only by design</Text><Text className="text-[13px] leading-[21px] text-muted-foreground">For apps you own or are authorized to inspect. This demo does not bypass licensing, modify protections, or analyze cryptographic checks.</Text></View>
-    <GlassButton label="Return to sample workspace" prominent fullWidth onPress={() => router.navigate('/(tabs)/inspect')} />
+    <View className="gap-item">
+      <Icon name="scope" size={36} color={c.primary} />
+      <Text className="text-[26px] font-semibold text-foreground">{device ? 'Android engine connected' : 'Android engine unavailable'}</Text>
+      {device ? <Text className="text-muted-foreground">{device.manufacturer} · {device.model} · Android API {device.apiLevel}</Text> : null}
+      <Text className="text-[15px] leading-[22px] text-muted-foreground">Inspect apps you own or are authorized to review. The scanner reads local DEX files without running or changing the app. Scans use ordinary Android permissions.</Text>
+    </View>
+    <AnalysisActions />
+    {device ? <View className="gap-item">
+      <SectionTitle title="Optional root check" />
+      <Text className="text-[14px] leading-[21px] text-muted-foreground">This asks your root manager to run only “su -c id”. It may open a permission prompt. Declining has no effect on scanning. The result lasts for this session.</Text>
+      <Text accessibilityLiveRegion="polite" className="text-foreground font-semibold">{rootLabels[state.root]}</Text>
+      <AnalysisButton label="Request root check" secondary disabled={state.scanning || state.root === 'checking'} onPress={() => { void checkRoot(); }} />
+    </View> : null}
   </View></Page>;
 }

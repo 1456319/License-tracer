@@ -73,6 +73,7 @@ public final class DexScanner {
     Map<String, String> supers = new HashMap<>();
     int archiveIndex = 0;
     for (File apk : apks) {
+      guard(cancelled, started);
       if (apk.length() > MAX_APK) throw new ScanStopped("apk_limit");
       try (ZipFile zip = new ZipFile(apk)) {
         Enumeration<? extends ZipEntry> files = zip.entries();
@@ -94,7 +95,10 @@ public final class DexScanner {
           DexBackedDexFile dex = new DexBackedDexFile(null, bytes.toByteArray());
           dexes.add(dex);
           entries.add("apk[" + archiveIndex + "]/" + entry.getName());
-          for (ClassDef cls : dex.getClasses()) supers.put(cls.getType(), cls.getSuperclass());
+          for (ClassDef cls : dex.getClasses()) {
+            guard(cancelled, started);
+            supers.put(cls.getType(), cls.getSuperclass());
+          }
         }
       }
       archiveIndex++;
@@ -104,7 +108,7 @@ public final class DexScanner {
     Map<String, List<Map<String, Object>>> hits = new HashMap<>();
     int methods = 0, instructions = 0;
     for (int d = 0; d < dexes.size(); d++) {
-      progress.update("Finding API references", d, dexes.size());
+      progress.update("Finding API references", d + 1, dexes.size());
       for (ClassDef cls : dexes.get(d).getClasses()) {
         guard(cancelled, started);
         for (Method method : cls.getMethods()) {
@@ -114,7 +118,10 @@ public final class DexScanner {
           int offset = 0;
           // Debug positions are optional; never invent a Java source line.
           TreeMap<Integer, Integer> lines = new TreeMap<>();
-          for (DebugItem item : impl.getDebugItems()) if (item instanceof LineNumber) lines.put(item.getCodeAddress(), ((LineNumber) item).getLineNumber());
+          for (DebugItem item : impl.getDebugItems()) {
+            guard(cancelled, started);
+            if (item instanceof LineNumber) lines.put(item.getCodeAddress(), ((LineNumber) item).getLineNumber());
+          }
           for (Instruction instruction : impl.getInstructions()) {
             if (++instructions > MAX_INSTRUCTIONS) throw new ScanStopped("instruction_limit");
             if ((instructions & 2047) == 0) guard(cancelled, started);
@@ -130,7 +137,7 @@ public final class DexScanner {
                 finding.put("category", cat); finding.put("method", method.getName() + "(" + String.join("", method.getParameterTypes()) + ")");
                 finding.put("owner", owner(cls.getType())); finding.put("signature", signature);
                 finding.put("file", cls.getSourceFile() == null ? cls.getType() : cls.getType() + " / " + cls.getSourceFile());
-                finding.put("line", line == null ? null : line.getValue()); finding.put("dexEntry", entries.get(d));
+                finding.put("line", line == null || line.getValue() <= 0 ? null : line.getValue()); finding.put("dexEntry", entries.get(d));
                 finding.put("instructionOffset", offset); finding.put("origin", "apk");
                 finding.put("explanation", "Static reference to " + targetSignature + ". This does not prove execution, a license failure, or a crash.");
                 finding.put("evidence", "The containing method directly invokes " + targetSignature + " at DEX code-unit offset 0x" + Integer.toHexString(offset) + ".");
@@ -147,8 +154,8 @@ public final class DexScanner {
     }
     // A second pass indexes only direct callers of matched methods, with no speculative paths.
     int callerInstructions = 0;
-    for (int d = 0; d < dexes.size(); d++) {
-      progress.update("Indexing direct callers", d, dexes.size());
+    for (int d = 0; !hits.isEmpty() && d < dexes.size(); d++) {
+      progress.update("Indexing direct callers", d + 1, dexes.size());
       for (ClassDef cls : dexes.get(d).getClasses()) {
         guard(cancelled, started);
         for (Method method : cls.getMethods()) {
@@ -172,6 +179,7 @@ public final class DexScanner {
         }
       }
     }
+    guard(cancelled, started);
     Map<String, Object> output = new LinkedHashMap<>();
     output.put("findings", results); output.put("dexEntries", entries); output.put("methodsScanned", methods);
     output.put("elapsedMs", (System.nanoTime() - started) / 1_000_000L);

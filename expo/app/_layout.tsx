@@ -37,7 +37,6 @@ export default function RootLayout() {
     document.documentElement.classList.toggle("dark", scheme === "dark");
   }, [scheme]);
 
-
   return (
     // Native gesture components need this root, and Expo Router does not provide it.
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -45,18 +44,19 @@ export default function RootLayout() {
         <ThemeProvider value={navigationThemes[scheme]}>
           <ReduceMotionSync />
           <StatusBar style="auto" />
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                ...platformStackOptions,
-              }}
-            >
-              <Stack.Screen name="index" options={{ headerShown: false }} />
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen name="method/[id]" options={{ headerShown: true, title: "Method evidence", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, headerTintColor: colors.foreground, headerTitleStyle: { color: colors.foreground }, contentStyle: { backgroundColor: colors.background } }} />
-              <Stack.Screen name="connection" options={{ headerShown: true, title: "Android connection", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, headerTintColor: colors.foreground, headerTitleStyle: { color: colors.foreground }, contentStyle: { backgroundColor: colors.background } }} />
-              <Stack.Screen name="about" options={{ headerShown: true, title: "About Method Trace", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, headerTintColor: colors.foreground, headerTitleStyle: { color: colors.foreground }, contentStyle: { backgroundColor: colors.background } }} />
-            </Stack>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              ...platformStackOptions,
+            }}
+          >
+            <Stack.Screen name="index" options={{ headerShown: false }} />
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="method/[id]" options={{ headerShown: true, title: "Method evidence", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, headerTintColor: colors.foreground, headerTitleStyle: { color: colors.foreground }, contentStyle: { backgroundColor: colors.background } }} />
+            <Stack.Screen name="installed" options={{ headerShown: true, title: "Installed apps" }} />
+            <Stack.Screen name="connection" options={{ headerShown: true, title: "Android connection", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, headerTintColor: colors.foreground, headerTitleStyle: { color: colors.foreground }, contentStyle: { backgroundColor: colors.background } }} />
+            <Stack.Screen name="about" options={{ headerShown: true, title: "About Method Trace", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, headerTintColor: colors.foreground, headerTitleStyle: { color: colors.foreground }, contentStyle: { backgroundColor: colors.background } }} />
+          </Stack>
           <ToastHost />
         </ThemeProvider>
       </SafeAreaProvider>
