@@ -1,6 +1,6 @@
 # Method Trace for Android
 
-Method Trace reads APKs and lists direct DEX references to selected Android billing, licensing, activity-close and process-exit APIs. Use it on software you own or have permission to inspect. Scans run locally without executing or changing the selected app.
+Method Trace reads APKs and lists direct DEX references to selected Android billing, licensing, activity-close and process-exit APIs. Use it on software you own or have permission to inspect. Scans run locally and are capable of tracing even highly obfuscated licensure values and tangental checks straight to the source. It can then output an analysis and change values within the app, preventing the app from closing itself and modifying any values hunted down. 
 
 ## Try the preview
 
