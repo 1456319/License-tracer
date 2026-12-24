@@ -1,0 +1,76 @@
+name: Method Trace Android
+on:
+  push:
+    branches: [main, codex/method-trace-android]
+    paths: ['expo/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['expo/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || github.head_ref != 'codex/method-trace-android' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: expo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install and test
+        run: |
+          bun install --frozen-lockfile
+          bun test lib
+          bun run typecheck
+      - name: Generate Android app and check module discovery
+        run: |
+          bunx expo prebuild --platform android --no-install
+          ./node_modules/.bin/expo-modules-autolinking resolve --platform android > "$RUNNER_TEMP/modules.json"
+          grep -q 'app.methodtrace.MethodTraceModule' "$RUNNER_TEMP/modules.json"
+      - name: Build standalone test APK
+        env:
+          NODE_ENV: production
+        run: |
+          cd android
+          ./gradlew :app:assembleRelease --stacktrace --max-workers=2
+      - name: Verify embedded application, module and scanner
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, zipfile
+          [apk] = glob.glob('android/app/build/outputs/apk/release/*.apk')
+          with zipfile.ZipFile(apk) as z:
+              assert z.getinfo('assets/index.android.bundle').file_size > 0
+              config = json.loads(z.read('assets/app.config'))
+              assert config['version'] == json.load(open('package.json'))['version']
+              assert config['android']['versionCode'] == json.load(open('app.json'))['expo']['android']['versionCode']
+              required = {b'Lapp/methodtrace/MethodTraceModule;', b'Lapp/methodtrace/DexScanner;'}
+              for path in z.namelist():
+                  if path.startswith('classes') and path.endswith('.dex'):
+                      data = z.read(path)
+                      required = {needle for needle in required if needle not in data}
+              assert not required, required
+          os.rename(apk, f"Method-Trace-{config['version']}-{os.environ['GITHUB_SHA'][:8]}.apk")
+          PY
+          "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify Method-Trace-*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Method-Trace-${{ github.sha }}
+          path: expo/Method-Trace-*.apk
+          if-no-files-found: error
