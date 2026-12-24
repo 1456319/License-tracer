@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Method Trace",
+    "slug": "p01e575440d404553bf491bdfeeccc24d",
+    "version": "1.0.1",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "scheme": "methodtrace-preview",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": false,
+      "requireFullScreen": true,
+      "bundleIdentifier": "app.p01e575440d404553bf491bdfeeccc24d"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "./plugins/lovable-android-min-sdk",
+      "expo-router",
+      "expo-asset",
+      "expo-status-bar",
+      "expo-web-browser",
+      "expo-image",
+      "expo-font"
+    ],
+    "android": {
+      "package": "app.p01e575440d404553bf491bdfeeccc24d.preview",
+      "versionCode": 3
+    }
+  }
+}
