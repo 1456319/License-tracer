@@ -1,0 +1,48 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 245 247 246;
+    --foreground: 24 37 31;
+    --card: 255 255 255;
+    --card-foreground: 24 37 31;
+    --primary: 20 108 80;
+    --primary-foreground: 255 255 255;
+    --secondary: 227 237 231;
+    --secondary-foreground: 25 79 60;
+    --muted: 235 239 236;
+    --muted-foreground: 89 103 95;
+    --destructive: 179 47 61;
+    --destructive-foreground: 255 255 255;
+    --border: 225 231 227;
+    --input: 234 239 235;
+    --terminal: 20 43 34;
+    --terminal-foreground: 229 244 235;
+    --signal: 166 243 197;
+    --terminal-muted: 163 188 174;
+  }
+  .dark:root {
+    --background: 16 23 19;
+    --foreground: 236 242 237;
+    --card: 26 35 29;
+    --card-foreground: 236 242 237;
+    --primary: 166 243 197;
+    --primary-foreground: 20 58 41;
+    --secondary: 38 58 45;
+    --secondary-foreground: 189 231 202;
+    --muted: 34 46 38;
+    --muted-foreground: 166 180 169;
+    --destructive: 255 163 170;
+    --destructive-foreground: 88 27 37;
+    --border: 42 55 46;
+    --input: 32 45 36;
+    --terminal: 26 52 39;
+    --terminal-foreground: 229 244 235;
+    --signal: 166 243 197;
+    --terminal-muted: 163 188 174;
+  }
+}
+
+[role="tablist"] [role="tab"] > div[dir] { flex-shrink: 0; }
