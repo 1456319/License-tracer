@@ -44,13 +44,15 @@ def launch():
 
 def test():
     [apk] = glob.glob("Method-Trace-*.apk")
+    # Give the native tab bar and method actions room on small test profiles.
+    adb("shell", "wm", "density", "340")
     adb("install", "-r", apk)
     adb("install", "-r", "fixture/fixture.apk")
     launch()
     find("Choose installed app", tap=True)
     find("app.methodtrace.fixture", tap=True)
     find("APK REPORT")
-    find("AAA Trace Fixture")
+    find("app.methodtrace.fixture")
     find("Explore APK findings", tap=True)
     find("closeFixture()", tap=True)
     find("debug line 4")
@@ -61,10 +63,30 @@ def test():
     adb("shell", "am", "force-stop", package)
     launch()
     find("APK REPORT")
-    find("AAA Trace Fixture")
+    find("app.methodtrace.fixture")
     find("Explore APK findings", tap=True)
     find("Saved (1)")
     print("Installed APK → DEX → callers → persisted bookmark passed", flush=True)
+
+    # File import must make a new report for the same package, not reuse its saved entry.
+    adb("push", "fixture/fixture.apk", "/sdcard/Download/TraceFixture.apk")
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+        "-d", "file:///sdcard/Download/TraceFixture.apk")
+    adb("shell", "am", "force-stop", package)
+    launch()
+    find("Import APK", tap=True)
+    try:
+        find("TraceFixture", tap=True, timeout=8)
+    except AssertionError:
+        find("Show roots", tap=True)
+        find("Downloads", tap=True)
+        find("TraceFixture", tap=True)
+    find("APK REPORT")
+    find("app.methodtrace.fixture")
+    find("Explore APK findings", tap=True)
+    find("Saved (0)")
+    find("closeFixture()")
+    print("Document picker → independent APK report passed", flush=True)
 
 
 try:

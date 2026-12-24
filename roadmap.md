@@ -1,8 +1,11 @@
-# Current work
-- [x] Native read-only DEX reference scanner module (APK picker, installed-app listing, root check) written under expo/modules/method-trace.
-- [x] Inspect, Findings and method screens show imported-APK reports separately from examples; reports persist on-device.
-- [ ] Paused (credits ran out): compile and fixture-test the native scanner; it has never been built or run.
-- [ ] Paused: surface installed-app selection and the root request in the screens; update Connection, Library, Settings and About wording.
-- [ ] Paused: tests for report validation and retention rules.
-- [ ] Android build and verification on the rooted Pixel 10 Pro (primary); other rooted Android phones secondary.
-- [ ] Deferred: Shizuku, runtime tracing, full Java decompilation, MP Manager source integration. No promise of exhaustive path discovery.
+# Method Trace verification
+
+- [x] Recover the Expo screens, native Android module and dependency lock from the archive’s matching source revision.
+- [x] Connect the system file chooser and searchable installed-app list to the same scan controller.
+- [x] Show the actual engine, device and optional root diagnostic state in the UI.
+- [x] Separate examples from APK reports and test filtering, retention, cancellation and storage errors.
+- [x] Add an Android build check and synthetic emulator workflow.
+- [ ] Validate on a physical Pixel 10 Pro with a known local APK, a split package and a document provider. Test cancellation during a long scan and verify that the previous report remains selected.
+- [ ] Check the optional root permission prompt on a device with a root manager. Verify denial never prevents an ordinary scan.
+
+Runtime tracing, Java decompilation, MP Manager and Shizuku are outside this build. Direct API references alone cannot establish why an app exited.

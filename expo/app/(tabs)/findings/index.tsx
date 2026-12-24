@@ -4,7 +4,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { Input } from '@/components/ui/Input';
 import { EmptyState, SegmentedControl } from '@/components/native';
 import { FindingRow, Icon, SampleNotice, ScreenActions, Separator, useContentInsets, EmptyWorkspace } from '@/components/inspection-ui';
-import { type FindingFilter, visiblePackages, selectFindings, setSamplesVisible, useInspection, isWorkspaceVisible, currentReport } from '@/lib/inspection';
+import { type FindingFilter, visiblePackages, selectFindings, setSamplesVisible, useInspection, currentReport } from '@/lib/inspection';
 import { useThemeColors } from '@/lib/theme';
 const filters: FindingFilter[] = ['All', 'Licensing', 'Self-closing', 'Lifecycle'];
 export default function FindingsScreen() {
@@ -18,7 +18,7 @@ export default function FindingsScreen() {
   const insets = useContentInsets();
   const app = visiblePackages(state).find(p => p.id === state.selectedAppId);
   if (!app || !state.loaded) return <View className="flex-1 bg-background">{state.loaded ? <EmptyWorkspace onRestore={() => setSamplesVisible(true)} /> : null}</View>;
-  const matches = isWorkspaceVisible() ? selectFindings(app.id, mode === 'saved' ? 'Saved' : category, query, state.saved) : [];
+  const matches = selectFindings(app.id, mode === 'saved' ? 'Saved' : category, query, state.saved);
   const report = currentReport();
   return <KeyboardAvoidingView testID="findings-screen" style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScreenActions />
     <FlatList data={matches} keyExtractor={f => f.id} contentContainerStyle={{ ...insets, paddingHorizontal: 20 }} keyboardShouldPersistTaps="handled" className="bg-background" contentInsetAdjustmentBehavior="automatic"
@@ -30,7 +30,7 @@ export default function FindingsScreen() {
         <View className="flex-row gap-stack mb-stack"><Text className="text-[13px] font-semibold text-foreground flex-1">{matches.length} {matches.length === 1 ? 'finding' : 'findings'}</Text><Text className="text-[12px] text-muted-foreground">{report ? 'DEX reference locations' : 'Example source locations'}</Text></View>
       </View>}
       renderItem={({ item }) => <FindingRow finding={item} saved={state.saved.includes(item.id)} />} ItemSeparatorComponent={Separator}
-      ListEmptyComponent={!isWorkspaceVisible() ? <EmptyWorkspace onRestore={() => setSamplesVisible(true)} /> : <EmptyState title={mode === 'saved' ? 'No saved methods yet' : 'No matching references'} description={mode === 'saved' ? 'Open a method and tap Save to keep its evidence here.' : report ? 'No references matched this view. This does not prove that licensing or exit behavior is absent.' : 'Try a class name or choose a different category.'} action={mode === 'saved' ? { label: 'Browse all findings', onPress: () => setMode('all') } : { label: 'Clear filters', onPress: () => { setQuery(''); setCategory('All'); } }} />}
+      ListEmptyComponent={<EmptyState title={mode === 'saved' ? 'No saved methods yet' : 'No matching references'} description={mode === 'saved' ? 'Open a method and tap Save to keep its evidence here.' : report ? 'No references matched this view. This does not prove that licensing or exit behavior is absent.' : 'Try a class name or choose a different category.'} action={mode === 'saved' ? { label: 'Browse all findings', onPress: () => setMode('all') } : { label: 'Clear filters', onPress: () => { setQuery(''); setCategory('All'); } }} />}
       ListFooterComponent={<View className="mt-group"><SampleNotice compact /></View>} />
   </KeyboardAvoidingView>;
 }

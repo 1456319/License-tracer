@@ -23,7 +23,7 @@ export default function InspectScreen() {
     <View className="px-margin mb-group"><AnalysisActions /></View>
       <View className="px-margin">
         <View className="flex-row items-center gap-stack mb-inset"><View className="w-[6px] h-[6px] rounded-full bg-primary" /><Text className="flex-1 text-[13px] text-muted-foreground">Read-only workspace</Text><Text className="text-[11px] text-primary font-semibold bg-secondary px-stack py-inline rounded-control">{report ? 'APK REPORT' : 'DEMO'}</Text></View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Change package" onPress={() => router.navigate('/(tabs)/library')} className="active:opacity-70"><PackageIdentity app={app} trailing /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Change package, ${app.name}`} onPress={() => router.navigate('/(tabs)/library')} className="active:opacity-70"><PackageIdentity app={app} trailing /></Pressable>
         <View className="flex-row items-center gap-item mt-inset mb-margin"><Text className="text-[12px] text-muted-foreground">Version {app.version}</Text><Text className="text-[12px] text-muted-foreground flex-1">{app.size}</Text><Text className="text-[12px] text-muted-foreground">{report ? 'Static inspection' : 'Example APK'}</Text></View>
       </View>
       <View className="mx-margin bg-terminal rounded-card p-margin gap-inset" style={{ boxShadow: `0px 8px 20px ${c.terminal}18` }}>

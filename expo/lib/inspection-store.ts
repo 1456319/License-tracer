@@ -54,12 +54,13 @@ export function createInspectionStore(
     loading ??= storage.getItem(key).then(raw => {
       if (!raw) return;
       const data = JSON.parse(raw);
-      const reports: ScanReport[] = [];
+      let reports: ScanReport[] = [];
       // Restore in newest-first order, skipping damaged and duplicate entries individually.
       for (const report of Array.isArray(data.reports) ? data.reports : []) {
         if (isScanReport(report) && !reports.some(r => r.app.id === report.app.id)) reports.push(report);
         if (reports.length === 3) break;
       }
+      if (reports.length) reports = retainReports(reports.slice(1), reports[0]);
       const samplesVisible = data.samplesVisible !== false;
       const apps = visiblePackages({ ...state, reports, samplesVisible });
       publish({
@@ -130,7 +131,7 @@ export function createInspectionStore(
       if (!source || cancelled) return false;
       const report: unknown = await engine.analyze(source, installed);
       if (cancelled) return false;
-      if (JSON.stringify(report)?.length > MAX_REPORT_CHARACTERS) throw new Error('report_limit');
+      if (JSON.stringify([report]).length > MAX_REPORT_CHARACTERS) throw new Error('report_limit');
       if (!isScanReport(report) || report.installed !== installed ||
         (installed && report.app.packageName !== packageName)) throw new Error('invalid_report');
       const reports = retainReports(state.reports, report);

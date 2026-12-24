@@ -20,10 +20,6 @@ export function currentReport() {
   return state.reports.find(r => r.app.id === state.selectedAppId);
 }
 
-export function isWorkspaceVisible() {
-  return store.getState().samplesVisible || !!currentReport();
-}
-
 export function selectFindings(appId: string, category: FindingFilter = 'All', query = '', saved: string[] = []) {
   const state = store.getState();
   const data = state.reports.find(r => r.app.id === appId)?.findings ?? (state.samplesVisible ? examples : []);

@@ -22,7 +22,7 @@ export function isScanReport(value: unknown): value is ScanReport {
   if (!object(value.device) || !text(value.device.model) || !integer(value.device.apiLevel)) return false;
   const appId = value.app.id;
   if (!value.app.packageName || value.dexEntries.length > 64 || new Set(value.dexEntries).size !== value.dexEntries.length) return false;
-  if (JSON.stringify(value).length > MAX_REPORT_CHARACTERS) return false;
+  if (JSON.stringify([value]).length > MAX_REPORT_CHARACTERS) return false;
   if (!Array.isArray(value.findings) || value.findings.length > 1000) return false;
   const ids = new Set<string>();
   return value.findings.every(f => {
