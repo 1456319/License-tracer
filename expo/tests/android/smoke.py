@@ -57,7 +57,12 @@ def import_file(source, name):
 
 
 def send_plugin():
-    adb("shell", "am", "start", "-W", "-n", "app.methodtrace.fixture/.PluginSender", "--es", "target", package)
+    # The sender launches once in onCreate. A normal 'am start' can just bring
+    # its previous task forward to deliver the pending activity result. Give the
+    # sender a fresh task each time (NEW_TASK | MULTIPLE_TASK), never restart the
+    # receiving Method Trace process to make the second request succeed.
+    print(adb("shell", "am", "start", "-W", "-f", "0x18000000", "-n",
+              "app.methodtrace.fixture/.PluginSender", "--es", "target", package), flush=True)
     find("Inspect shared APK?")
     find("Scan APK", tap=True)
     find("APK REPORT")
@@ -121,12 +126,15 @@ def test():
     find("Unsave method")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("Saved (1)")
+    before = adb("shell", "pidof", package)
     send_plugin()
+    assert before and adb("shell", "pidof", package) == before, "Method Trace restarted during handoff"
     print("MP file-menu contract → cold and warm scans passed", flush=True)
 
 
 try:
     test()
 except Exception:
+    print(adb("logcat", "-d", "-t", "800", "ActivityTaskManager:I", "ActivityManager:I", "*:S")[-6000:])
     print(adb("logcat", "-d", "-t", "500", "AndroidRuntime:E", "ReactNativeJS:V", "*:S")[-4000:])
     raise
