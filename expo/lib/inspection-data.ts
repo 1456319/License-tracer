@@ -1,8 +1,10 @@
 export type Category = 'Licensing' | 'Self-closing' | 'Lifecycle';
+export type InstructionRow = { o: number; t: string; d: string };
 export type Finding = {
   id: string; appId: string; category: Category; method: string; owner: string; signature: string;
   file: string; line: number | null; explanation: string; evidence: string; source: string[];
   origin?: 'apk'; dexEntry?: string; instructionOffset?: number; callersTruncated?: boolean;
+  instructions?: InstructionRow[];
   callers: { method: string; owner: string; note: string }[];
 };
 export const packages = [

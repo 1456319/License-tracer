@@ -22,7 +22,8 @@ XML
 cat > Fixture.java <<'JAVA'
 package app.methodtrace.fixture;
 public final class Fixture extends android.app.Activity {
-  public void onDone() { closeFixture(); }
+  public static int CLOSE_DELAY = 1;
+  public void onDone() { if (CLOSE_DELAY == 1) { closeFixture(); } }
   public void closeFixture() { finish(); }
 }
 JAVA

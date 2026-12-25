@@ -9,9 +9,13 @@ android {
   defaultConfig {
     versionCode 1
     versionName '0.1.0'
+    consumerProguardFiles 'consumer-rules.pro'
   }
 }
 
 dependencies {
   implementation 'org.smali:dexlib2:2.5.2'
+  // The APK signer used by the patch engine (the library behind the apksigner CLI).
+  implementation 'com.android.tools.build:apksig:8.5.2'
+  testImplementation 'junit:junit:4.13.2'
 }

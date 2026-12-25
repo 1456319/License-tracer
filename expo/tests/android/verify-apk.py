@@ -12,7 +12,8 @@ def inspect(archive):
     config = json.loads(archive.read('assets/app.config'))
     print(config['name'], config['version'], config['android']['versionCode'], config['android']['package'])
     # R8 can rename Java classes. Expo method exports and stage names survive that transformation.
-    required = {b'MethodTrace', b'pickApk', b'installedApps', b'requestRoot', b'Finding API references', b'Indexing direct callers'}
+    required = {b'MethodTrace', b'pickApk', b'installedApps', b'requestRoot', b'Finding API references', b'Indexing direct callers',
+                b'Patching DEX', b'Signing patched APK', b'Verifying patch'}
     for path in archive.namelist():
         if re.fullmatch(r'classes[0-9]*\.dex', path):
             data = archive.read(path)
@@ -41,5 +42,5 @@ if __name__ == '__main__':
         assert config['version'] == expected['version'] == version
         for key in ('package', 'versionCode'):
             assert config['android'][key] == expected['android'][key]
-        for action in (b'Import APK', b'Choose installed app', b'Request root check'):
+        for action in (b'Import APK', b'Choose installed app', b'Request root check', b'Patch APK', b'Patched APK verified'):
             assert action in bundle, action

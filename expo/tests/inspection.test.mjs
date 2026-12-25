@@ -1,18 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createInspectionStore, visiblePackages } from '../lib/inspection-store.ts';
+import { createInspectionStore, isPatchRecord, visiblePackages } from '../lib/inspection-store.ts';
 import { filterFindings, isScanReport, locationLabel, MAX_REPORT_CHARACTERS, retainReports } from '../lib/scan-report.ts';
+import { buildEdit, editSummary, opsForRow, replacementCaption, validateEdits, valueError } from '../lib/patches.ts';
 
 function report(id = 'apk-1', installed = false) {
   const dexEntry = 'apk[0]/classes.dex';
   return {
     app: { id, packageName: 'app.methodtrace.fixture', name: 'Fixture', origin: 'apk', version: '1',
-      size: '1 MB', icon: 'shippingbox', date: '2026-12-24T00:00:00Z', file: 'fixture.apk' },
+      size: '1 MB', icon: 'shippingbox', date: '2026-12-24T00:00:00Z', file: 'fixture.apk', sourceUri: 'content://fixture' },
     installed, methodsScanned: 3, elapsedMs: 10, dexEntries: [dexEntry], limitations: [],
     device: { model: 'Test', apiLevel: 35 },
     findings: [{ id: id + '-0', appId: id, category: 'Self-closing', method: 'close()', owner: 'Main',
       signature: 'LMain;->close()V', file: 'Main.java', line: null, source: ['close()'], origin: 'apk',
       instructionOffset: 0, dexEntry, explanation: 'Example', evidence: 'Activity.finish()',
+      instructions: [{ o: 0, t: 'const/4', d: 'const/4 0x0 (0)' }, { o: 1, t: 'invoke-virtual', d: 'invoke-virtual LMain;->close()V' }],
       callersTruncated: false, callers: [{ method: 'done()', owner: 'Main', note: 'Direct' }] }],
   };
 }
@@ -187,4 +189,159 @@ test('read or write errors are visible and do not break later saves', async () =
   store.saveFinding('apk-1-0');
   await store.flush();
   assert.equal(store.getState().storageError, false);
+});
+
+test('instruction rows expose the edit kinds the engine supports', () => {
+  const row = (t, d, o = 0) => ({ o, t, d });
+  assert.deepEqual(opsForRow(row('const/4', 'const/4 0x0 (0)')), ['setValue']);
+  assert.deepEqual(opsForRow(row('const-string', 'const-string "abc"')), ['setValue']);
+  assert.deepEqual(opsForRow(row('invoke-virtual', 'invoke-virtual LA;->finish()V')), ['nopCall']);
+  assert.deepEqual(opsForRow(row('if-eqz', 'if-eqz -> 0x6')), ['flipBranch']);
+  assert.deepEqual(opsForRow(row('sget-boolean', 'sget-boolean')), []);
+  assert.equal(valueError(row('const/4', ''), '8'), 'const/4 holds -8 through 7.');
+  assert.equal(valueError(row('const/4', ''), '-9'), 'const/4 holds -8 through 7.');
+  assert.equal(valueError(row('const/4', ''), '-8'), null);
+  assert.equal(valueError(row('const/4', ''), '0x2'), null);
+  assert.equal(valueError(row('const/high16', ''), '0x10000'), null);
+  assert.equal(valueError(row('const/high16', ''), '1'), 'const/high16 needs a 32-bit multiple of 0x10000.');
+  assert.equal(valueError(row('const-string', ''), ''), 'Replacement text must be 1-512 characters.');
+  assert.equal(valueError(row('sget', ''), '1'), 'This instruction kind cannot be re-valued.');
+  assert.equal(valueError(row('const/4', ''), 'NaN'), 'The new value is not a number.');
+  assert.equal(replacementCaption(row('const/4', 'const/4 0x0 (0)'), 'setValue', '2'), 'const/4 0x2 (2)');
+  assert.equal(replacementCaption(row('const-string', 'const-string "abc"'), 'setValue', 'xyz'), 'const-string "xyz"');
+  assert.equal(replacementCaption(row('invoke-virtual', 'invoke-virtual LA;->finish()V'), 'nopCall'), 'nop');
+  assert.equal(replacementCaption(row('if-eqz', 'if-eqz -> 0x6'), 'flipBranch'), 'if-nez -> 0x6');
+  const finding = { id: 'apk-1-0', dexEntry: 'apk[0]/classes.dex', owner: 'LMain;', signature: 'LMain;->close()V' };
+  const edit = buildEdit(finding, row('const/4', 'const/4 0x0 (0)'), 'setValue', '1');
+  assert.deepEqual(edit, { id: 'apk-1-0:0:setValue', dexEntry: 'apk[0]/classes.dex', owner: 'LMain;',
+    signature: 'LMain;->close()V', instructionOffset: 0, op: 'setValue', value: '1' });
+  assert.equal(buildEdit({ ...finding, dexEntry: undefined }, row('const/4', ''), 'setValue', '1'), null);
+  assert.equal(editSummary(edit, [row('const/4', 'const/4 0x0 (0)')]), 'const/4 0x0 (0) → const/4 0x1 (1)');
+  assert.equal(validateEdits([edit]), null);
+  assert.equal(validateEdits([]), 'Add at least one edit before building a patched APK.');
+  assert.equal(validateEdits([edit, edit]), 'Two edits target the same instruction.');
+  assert.equal(validateEdits(Array(17).fill(edit).map((e, i) => ({ ...e, id: 'e' + i, instructionOffset: i }))),
+    'At most 16 edits can be applied at once.');
+});
+
+function patchedVerification(baseId = 'apk-1') {
+  const verification = report(baseId + '-patched');
+  verification.app.name = 'Fixture (patched)';
+  verification.findings = verification.findings.map(f => ({ ...f, appId: baseId + '-patched', id: baseId + '-patched-0' }));
+  return verification;
+}
+
+function patchResult(baseId = 'apk-1') {
+  return {
+    artifact: { name: 'patched.apk', path: '/data/patched.apk', sizeBytes: 1048576,
+      sha256: 'a'.repeat(64), signedWith: 'Method Trace test key' },
+    applied: [{ id: 'e1', op: 'setValue', dexEntry: 'apk[0]/classes.dex', method: 'LMain;->close()V',
+      offset: 0, before: 'const/4 0x0 (0)', after: 'const/4 0x1 (1)' }],
+    verification: patchedVerification(baseId),
+  };
+}
+
+test('applyPatch stores the artifact, adds the verification report and persists the record', async () => {
+  const { store, calls, persisted } = setup({ patch: async (source, installed, edits, reportId) => {
+    calls.push(['patch', source, installed, JSON.parse(edits), reportId]);
+    return patchResult();
+  } });
+  await store.load();
+  assert.equal(await store.inspectApk(), true);
+  const baseId = store.getState().reports[0].app.id;
+  const edit = { id: baseId + '-0:0:setValue', dexEntry: 'apk[0]/classes.dex', owner: 'LMain;',
+    signature: 'LMain;->close()V', instructionOffset: 0, op: 'setValue', value: '1' };
+  assert.equal(await store.applyPatch(baseId, [edit]), true);
+  const state = store.getState();
+  assert.equal(state.patching, false);
+  assert.equal(state.patchError, null);
+  assert.deepEqual(state.patches.map(p => p.baseReportId), [baseId]);
+  assert.equal(state.reports[0].app.id, baseId + '-patched');
+  assert.match(state.reports[0].app.name, /\(patched\)$/);
+  assert.ok(calls.some(c => Array.isArray(c) && c[0] === 'patch' && c[2] === false && c[3][0].id === edit.id));
+  assert.equal(state.saved, store.getState().saved);
+  await store.flush();
+  const restored = setup({}, persisted()).store;
+  await restored.load();
+  assert.deepEqual(restored.getState().patches.map(p => p.verificationReportId), [baseId + '-patched']);
+  assert.ok(isPatchRecord(restored.getState().patches[0]));
+});
+
+test('patch failures and invalid results surface messages without touching reports', async () => {
+  for (const [override, expected] of [
+    [{ patch: async () => { throw Error('edit_not_found'); } }, 'edit_not_found'],
+    [{ patch: async () => ({ artifact: {} }) }, 'invalid_report'],
+    [{ patch: async () => patchResult('apk-9') }, 'invalid_report'],
+  ]) {
+    const { store } = setup(override);
+    await store.load();
+    await store.inspectApk();
+    const before = store.getState().reports;
+    const edit = { id: 'e1', dexEntry: 'apk[0]/classes.dex', owner: 'LMain;',
+      signature: 'LMain;->close()V', instructionOffset: 0, op: 'setValue', value: '1' };
+    assert.equal(await store.applyPatch('apk-1', [edit]), false);
+    assert.equal(store.getState().patchError, expected);
+    assert.equal(store.getState().reports, before);
+    assert.deepEqual(store.getState().patches, []);
+  }
+});
+
+test('patches are blocked while scanning, without an engine, and for reports without a source', async () => {
+  const noSource = report();
+  delete noSource.app.sourceUri;
+  const { store, engine } = setup({ analyze: async () => noSource });
+  await store.load();
+  await store.inspectApk();
+  const edit = { id: 'e1', dexEntry: 'apk[0]/classes.dex', owner: 'LMain;',
+    signature: 'LMain;->close()V', instructionOffset: 0, op: 'setValue', value: '1' };
+  assert.equal(await store.applyPatch('apk-1', [edit]), false);
+  assert.equal(store.getState().patchError, 'apk_unreadable');
+  const missing = setup(null).store;
+  await missing.load();
+  assert.equal(await missing.applyPatch('apk-1', [edit]), false);
+  assert.equal(missing.getState().patchError, 'missing engine');
+  const deferred = Promise.withResolvers();
+  const busy = setup({ analyze: () => deferred.promise, patch: async (source, installed, edits, reportId) => patchResult(reportId) }).store;
+  await busy.load();
+  const scan = busy.inspectApk();
+  assert.equal(await busy.applyPatch('apk-1', [edit]), false);
+  busy.cancelScan();
+  deferred.resolve(report('apk-2', true));
+  assert.equal(await scan, false);
+  // The cancelled scan stored nothing; a normal installed scan then enables patching.
+  assert.equal(await busy.inspectApk('app.methodtrace.fixture'), true);
+  assert.equal(await busy.applyPatch('apk-2', [{ ...edit, id: 'e2' }]), true);
+});
+
+test('damaged patch records are dropped on rehydration and oversized lists are capped', async () => {
+  const good = { baseReportId: 'apk-1', verificationReportId: 'apk-1-patched', at: '2026-12-25T00:00:00Z',
+    artifact: { name: 'p.apk', sizeBytes: 10, sha256: 'b'.repeat(64), signedWith: 'Method Trace test key' },
+    applied: [{ id: 'e1', op: 'nopCall', dexEntry: 'apk[0]/classes.dex', method: 'm', offset: 0, before: 'a', after: 'nop' }] };
+  const damaged = { ...good, sha256: undefined, artifact: { ...good.artifact, sha256: 'nope' } };
+  const sixteen = Array.from({ length: 16 }, (_, i) => ({ ...good, verificationReportId: 'apk-1-patched-' + i }));
+  const { store } = setup({}, JSON.stringify({ reports: [report()], patches: [good, damaged, null, ...sixteen] }));
+  await store.load();
+  assert.equal(store.getState().patches.length, 8);
+  assert.equal(store.getState().patches[0].verificationReportId, 'apk-1-patched');
+  assert.equal(store.getState().patches[7].verificationReportId, 'apk-1-patched-6');
+});
+
+test('reports with instruction rows and source URIs validate; malformed ones do not', () => {
+  assert.ok(isScanReport(report()));
+  const withUri = report();
+  withUri.app.sourceUri = 'content://downloads/fixture';
+  assert.ok(isScanReport(withUri));
+  const badUri = report();
+  badUri.app.sourceUri = 'javascript:alert(1)';
+  assert.equal(isScanReport(badUri), false);
+  for (const change of [
+    { instructions: [{ o: -1, t: 'const/4', d: 'const/4 0x0 (0)' }] },
+    { instructions: [{ o: 0, t: '', d: 'const/4 0x0 (0)' }] },
+    { instructions: [{ o: 0, t: 'const/4' }] },
+    { instructions: Array.from({ length: 65 }, (_, o) => ({ o, t: 'nop', d: 'nop' })) },
+  ]) {
+    const r = report();
+    Object.assign(r.findings[0], change);
+    assert.equal(isScanReport(r), false);
+  }
 });

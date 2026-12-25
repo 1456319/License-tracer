@@ -55,7 +55,7 @@ def test():
     find("app.methodtrace.fixture")
     find("Explore APK findings", tap=True)
     find("closeFixture()", tap=True)
-    find("debug line 4")
+    find("debug line 5")
     find("Direct callers", tap=True)
     find("onDone()V")
     find("Save method", tap=True)
@@ -87,6 +87,21 @@ def test():
     find("Saved (0)")
     find("closeFixture()")
     print("Document picker → independent APK report passed", flush=True)
+
+    # Value editing: plan a const change, build the patched APK and verify it by re-scan.
+    find("closeFixture()", tap=True)
+    find("const/4 0x1", tap=True)
+    find("Set to 2", tap=True)
+    find("Patch APK", tap=True)
+    find("Patched APK verified", timeout=120)
+    find("const/4 0x1 (1) → const/4 0x2 (2)")
+    adb("shell", "am", "force-stop", package)
+    launch()
+    find("AAA Trace Fixture (patched)", tap=True)
+    find("Explore APK findings", tap=True)
+    find("closeFixture()", tap=True)
+    find("const/4 0x2")
+    print("Value edit → patched APK → re-scan verification passed", flush=True)
 
 
 try:

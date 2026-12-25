@@ -1,14 +1,17 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import type { ScanReport } from './scan-report';
+import type { AppliedEdit, PatchArtifact } from './patches';
 
 export type ScanProgress = { stage: string; current: number; total: number };
 export type RootResult = 'granted' | 'denied' | 'timeout' | 'unavailable';
+export type NativePatchResult = { artifact: PatchArtifact; applied: AppliedEdit[]; verification: ScanReport };
 export type InspectionModule = InstanceType<typeof NativeModule<{ onProgress: (progress: ScanProgress) => void }>> & {
   device(): { model: string; manufacturer: string; apiLevel: number };
   pickApk(): Promise<string | null>;
   installedApps(): Promise<{ name: string; packageName: string }[]>;
   analyze(source: string, installed: boolean): Promise<ScanReport>;
+  patch(source: string, installed: boolean, editsJson: string, reportId: string): Promise<NativePatchResult>;
   cancel(): void;
   requestRoot(): Promise<RootResult>;
 };
@@ -31,6 +34,14 @@ const messages: Record<string, string> = {
   time_limit: 'The scan reached its 90-second analysis limit. No partial report was saved.',
   no_dex: 'No supported classes.dex files were found. This may be a resource-only split APK.',
   apk_unreadable: 'Android could not read this APK. Import an APK copy you are authorized to inspect instead.',
+  edit_not_found: 'The edited method or instruction is no longer present. Re-scan the package and rebuild the edit.',
+  edit_unsupported: 'This instruction kind cannot be edited. Only constants, API calls and conditional comparisons are supported.',
+  value_out_of_range: 'The new value does not fit this instruction. Choose a value within its range.',
+  value_invalid: 'The new value is not a number.',
+  invalid_edit: 'An edit was malformed.',
+  patch_limit: 'Too many edits at once. Apply at most 16 edits per patched APK.',
+  unsupported_archive: 'Split packages cannot be patched yet. Import a single APK file and patch that.',
+  patch_failed: 'The patched APK could not be built. Your original files were not changed.',
   memory_limit: 'This APK needs more analysis memory than is available. No partial report was saved.',
   report_limit: 'This report is too large to keep on this device. Existing reports have not been replaced.',
   cancelled: 'Scan cancelled. Your existing reports are unchanged.',

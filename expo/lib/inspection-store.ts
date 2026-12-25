@@ -1,11 +1,19 @@
 import { packages as examples, findings as sampleFindings, toggleSaved } from './inspection-data.ts';
 import { isScanReport, MAX_REPORT_CHARACTERS, retainReports, type InspectionPackage, type ScanReport } from './scan-report.ts';
+import { MAX_EDITS, validateEdits, type AppliedEdit, type PatchArtifact, type PatchEdit } from './patches.ts';
 import type { InspectionModule, RootResult, ScanProgress } from './native-inspection';
 
 const key = 'method-trace:workspace:v1';
 type Storage = {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, data: string): Promise<void>;
+};
+export type PatchRecord = {
+  baseReportId: string;
+  verificationReportId: string;
+  at: string;
+  artifact: PatchArtifact;
+  applied: AppliedEdit[];
 };
 type State = {
   selectedAppId: string;
@@ -17,8 +25,40 @@ type State = {
   scanning: boolean;
   progress: ScanProgress | null;
   scanError: string | null;
+  patching: boolean;
+  patchProgress: ScanProgress | null;
+  patchError: string | null;
+  patches: PatchRecord[];
   root: 'unchecked' | 'checking' | RootResult;
 };
+
+const text = (v: unknown): v is string => typeof v === 'string';
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const integer = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+function isPatchArtifact(value: unknown): value is PatchArtifact {
+  return object(value) && text(value.name) && text(value.sha256) && /^[0-9a-f]{64}$/.test(value.sha256)
+    && integer(value.sizeBytes) && text(value.signedWith) && (value.path === undefined || text(value.path));
+}
+
+function isAppliedEdit(value: unknown): value is AppliedEdit {
+  return object(value) && text(value.id) && ['setValue', 'nopCall', 'flipBranch'].includes(String(value.op))
+    && text(value.dexEntry) && text(value.method) && integer(value.offset) && text(value.before) && text(value.after);
+}
+
+export function isPatchRecord(value: unknown): value is PatchRecord {
+  return object(value) && text(value.baseReportId) && value.baseReportId.startsWith('apk-')
+    && text(value.verificationReportId) && text(value.at) && isPatchArtifact(value.artifact)
+    && Array.isArray(value.applied) && value.applied.length <= MAX_EDITS && value.applied.every(isAppliedEdit);
+}
+
+function isNativePatchResult(value: unknown, baseReportId: string): { artifact: PatchArtifact; applied: AppliedEdit[]; verification: ScanReport } | null {
+  if (!object(value) || !isPatchArtifact(value.artifact) || !Array.isArray(value.applied)
+    || value.applied.length < 1 || value.applied.length > MAX_EDITS || !value.applied.every(isAppliedEdit)) return null;
+  if (!isScanReport(value.verification) || value.verification.installed !== false) return null;
+  if (value.verification.app.id !== baseReportId + '-patched') return null;
+  return { artifact: value.artifact, applied: value.applied as AppliedEdit[], verification: value.verification };
+}
 
 export function visiblePackages(state: State): InspectionPackage[] {
   return [...state.reports.map(r => r.app), ...(state.samplesVisible ? examples : [])];
@@ -38,7 +78,8 @@ export function createInspectionStore(
 ) {
   let state: State = {
     selectedAppId: examples[0].id, saved: [], samplesVisible: true, loaded: false,
-    storageError: false, reports: [], scanning: false, progress: null, scanError: null, root: 'unchecked',
+    storageError: false, reports: [], scanning: false, progress: null, scanError: null,
+    patching: false, patchProgress: null, patchError: null, patches: [], root: 'unchecked',
   };
   const listeners = new Set<() => void>();
   let loading: Promise<void> | undefined;
@@ -62,9 +103,10 @@ export function createInspectionStore(
       }
       if (reports.length) reports = retainReports(reports.slice(1), reports[0]);
       const samplesVisible = data.samplesVisible !== false;
+      const patches = Array.isArray(data.patches) ? data.patches.filter(isPatchRecord).slice(0, 8) : [];
       const apps = visiblePackages({ ...state, reports, samplesVisible });
       publish({
-        reports, samplesVisible, saved: retainedBookmarks(data.saved, reports),
+        reports, samplesVisible, patches, saved: retainedBookmarks(data.saved, reports),
         selectedAppId: apps.find(p => p.id === data.selectedAppId)?.id ?? apps[0]?.id ?? examples[0].id,
       });
     }).catch(() => publish({ storageError: true })).finally(() => publish({ loaded: true }));
@@ -73,8 +115,8 @@ export function createInspectionStore(
 
   function update(next: Partial<State>) {
     publish(next);
-    const { selectedAppId, saved, samplesVisible, reports } = state;
-    const serialized = JSON.stringify({ selectedAppId, saved, samplesVisible, reports });
+    const { selectedAppId, saved, samplesVisible, reports, patches } = state;
+    const serialized = JSON.stringify({ selectedAppId, saved, samplesVisible, reports, patches });
     queue = queue.then(() => storage.setItem(key, serialized))
       .then(() => { if (state.storageError) publish({ storageError: false }); })
       .catch(() => publish({ storageError: true }));
@@ -114,6 +156,53 @@ export function createInspectionStore(
     try { engine?.cancel(); } catch { /* Discard any eventual result below. */ }
   }
 
+  function cancelPatch() {
+    if (!state.patching || cancelled) return;
+    cancelled = true;
+    publish({ patchProgress: { stage: 'Cancelling patch…', current: 0, total: 0 } });
+    try { engine?.cancel(); } catch { /* Discard any eventual result below. */ }
+  }
+
+  async function applyPatch(reportId: string, edits: PatchEdit[]) {
+    if (!state.loaded || state.scanning || state.patching) return false;
+    if (!engine) { publish({ patchError: unavailable }); return false; }
+    const invalid = validateEdits(edits);
+    if (invalid) { publish({ patchError: invalid }); return false; }
+    const report = state.reports.find(candidate => candidate.app.id === reportId);
+    if (!report) { publish({ patchError: 'Choose a report before patching.' }); return false; }
+    // Installed reports resolve through PackageManager; imported ones need the session URI.
+    const source = report.installed ? report.app.packageName : report.app.sourceUri;
+    if (!source) { publish({ patchError: errorMessage(new Error('apk_unreadable')) }); return false; }
+    cancelled = false;
+    publish({ patching: true, patchError: null, patchProgress: { stage: 'Preparing patch', current: 0, total: 0 } });
+    let subscription: { remove(): void } | undefined;
+    try {
+      subscription = engine.addListener('onProgress', progress => {
+        if (!cancelled && state.patching) publish({ patchProgress: progress });
+      });
+      const result: unknown = await engine.patch(source, report.installed, JSON.stringify(edits), reportId);
+      if (cancelled) return false;
+      const parsed = isNativePatchResult(result, reportId);
+      if (!parsed) throw new Error('invalid_report');
+      const reports = retainReports(state.reports, parsed.verification);
+      const record: PatchRecord = {
+        baseReportId: reportId,
+        verificationReportId: parsed.verification.app.id,
+        at: new Date().toISOString(),
+        artifact: parsed.artifact,
+        applied: parsed.applied,
+      };
+      update({ reports, patches: [record, ...state.patches].slice(0, 8) });
+      return true;
+    } catch (error) {
+      if (!cancelled) publish({ patchError: errorMessage(error) });
+      return false;
+    } finally {
+      try { subscription?.remove(); } catch { /* The native module may have been torn down. */ }
+      publish({ patching: false, patchProgress: null, ...(cancelled ? { patchError: errorMessage(new Error('cancelled')) } : {}) });
+    }
+  }
+
   async function inspectApk(packageName?: string) {
     if (!state.loaded || state.scanning || state.root === 'checking') return false;
     if (!engine) { publish({ scanError: unavailable }); return false; }
@@ -149,7 +238,7 @@ export function createInspectionStore(
   return {
     getState: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    load, choosePackage, saveFinding, setSamplesVisible, checkRoot, cancelScan, inspectApk,
+    load, choosePackage, saveFinding, setSamplesVisible, checkRoot, cancelScan, cancelPatch, inspectApk, applyPatch,
     flush: () => queue,
   };
 }

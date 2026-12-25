@@ -12,7 +12,8 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.*;
 
-/** Read-only API-reference index. Does not execute, rewrite or decompile app code. */
+/** Read-only API-reference index. Does not execute, rewrite or decompile app code;
+ *  changes to a package happen only through DexPatcher on explicit user edits. */
 public final class DexScanner {
   public interface Progress { void update(String stage, int current, int total); }
   public static final long MAX_APK = 200L * 1024 * 1024;
@@ -27,6 +28,31 @@ public final class DexScanner {
 
   public static final class ScanStopped extends IOException {
     public ScanStopped(String reason) { super(reason); }
+  }
+
+  /**
+   * Lists the containing method's instructions for the editor, capped so reports stay small:
+   * methods over 64 instructions and reports over 512 listed instructions get none, and the
+   * single evidence line remains authoritative for those findings.
+   */
+  private static List<Map<String, Object>> listInstructions(MethodImplementation impl, int[] budget) {
+    List<Instruction> captured = new ArrayList<>();
+    for (Instruction instruction : impl.getInstructions()) {
+      captured.add(instruction);
+      if (captured.size() > 64 || captured.size() > budget[0]) return new ArrayList<>();
+    }
+    budget[0] -= captured.size();
+    List<Map<String, Object>> rows = new ArrayList<>();
+    int offset = 0;
+    for (Instruction instruction : captured) {
+      Map<String, Object> row = new LinkedHashMap<>();
+      row.put("o", offset);
+      row.put("t", instruction.getOpcode().name);
+      row.put("d", DexText.describe(instruction, offset));
+      rows.add(row);
+      offset += instruction.getCodeUnits();
+    }
+    return rows;
   }
 
   private static String key(MethodReference method) {
@@ -106,6 +132,7 @@ public final class DexScanner {
     if (dexes.isEmpty()) throw new ScanStopped("no_dex");
     List<Map<String, Object>> results = new ArrayList<>();
     Map<String, List<Map<String, Object>>> hits = new HashMap<>();
+    int[] instructionBudget = {512};
     int methods = 0, instructions = 0;
     for (int d = 0; d < dexes.size(); d++) {
       progress.update("Finding API references", d + 1, dexes.size());
@@ -139,6 +166,8 @@ public final class DexScanner {
                 finding.put("file", cls.getSourceFile() == null ? cls.getType() : cls.getType() + " / " + cls.getSourceFile());
                 finding.put("line", line == null || line.getValue() <= 0 ? null : line.getValue()); finding.put("dexEntry", entries.get(d));
                 finding.put("instructionOffset", offset); finding.put("origin", "apk");
+                List<Map<String, Object>> rows = listInstructions(impl, instructionBudget);
+                if (!rows.isEmpty()) finding.put("instructions", rows);
                 finding.put("explanation", "Static reference to " + targetSignature + ". This does not prove execution, a license failure, or a crash.");
                 finding.put("evidence", "The containing method directly invokes " + targetSignature + " at DEX code-unit offset 0x" + Integer.toHexString(offset) + ".");
                 finding.put("source", Arrays.asList(signature, String.format("0x%04x  %s %s", offset, instruction.getOpcode().name, targetSignature)));
@@ -183,7 +212,7 @@ public final class DexScanner {
     Map<String, Object> output = new LinkedHashMap<>();
     output.put("findings", results); output.put("dexEntries", entries); output.put("methodsScanned", methods);
     output.put("elapsedMs", (System.nanoTime() - started) / 1_000_000L);
-    output.put("limitations", Arrays.asList("Direct DEX API references only; not exhaustive control-flow or runtime tracing.", "Reflection, dynamic loading, native code, custom licensing and server-side decisions are not resolved.", "Cryptographic checks are not analyzed. No APK modifications are performed.", "Java lines appear only when DEX debug positions exist; bytecode offsets are authoritative.", "Process and activity close APIs can represent normal navigation or affect other processes; execution is not proven.", "At most 100 direct caller sites per finding are shown; any truncation is marked."));
+    output.put("limitations", Arrays.asList("Direct DEX API references only; not exhaustive control-flow or runtime tracing.", "Reflection, dynamic loading, native code, custom licensing and server-side decisions are not resolved.", "Cryptographic checks are not analyzed. Scanning never modifies a package; changes happen only through explicit user edits in the patch engine.", "Java lines appear only when DEX debug positions exist; bytecode offsets are authoritative.", "Process and activity close APIs can represent normal navigation or affect other processes; execution is not proven.", "At most 100 direct caller sites per finding are shown; any truncation is marked."));
     progress.update("Complete", dexes.size(), dexes.size());
     return output;
   }
