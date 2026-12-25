@@ -1,7 +1,7 @@
 name: Method Trace Android
 on:
   push:
-    branches: [main]
+    branches: [main, release/android]
     paths: ['expo/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['expo/**', '.github/workflows/android.yml']
@@ -79,7 +79,7 @@ jobs:
       - name: Enable emulator acceleration on the disposable runner
         run: |
           sudo chown "$(id -un)" /dev/kvm
-      - name: Exercise installed app selection, evidence and persistence
+      - name: Exercise installed apps, persistence, import and MP Manager handoffs
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -87,3 +87,65 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: cd expo && python3 tests/android/smoke.py
+
+  release:
+    needs: [verify, emulator]
+    if: >-
+      github.repository == '1456319/License-tracer' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/android')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    concurrency:
+      group: method-trace-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Method-Trace-${{ github.sha }}
+          path: dist
+      - name: Publish the tested APK and verify the download
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          files=(Method-Trace-*-${GITHUB_SHA:0:8}.apk)
+          [[ ${#files[@]} == 1 && -f "${files[0]}" ]]
+          version=${files[0]#Method-Trace-}
+          version=${version%-*}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mv "${files[0]}" Method-Trace.apk
+          sha256sum Method-Trace.apk > Method-Trace.apk.sha256
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs Method-Trace.apk > signing.txt
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signing.txt)
+          [[ "$cert" =~ ^[a-fA-F0-9]{64}$ ]]
+          tag="android-v$version-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          {
+            echo "Install **Method-Trace.apk** for the standalone scanner and MP Manager file action."
+            echo
+            echo "In MP Manager, enable **Inspect with Method Trace** under Tools. Select an APK and confirm **Scan APK**."
+            echo
+            echo "This preview uses a test signing key. Check the APK checksum before installation."
+            echo
+            echo "- APK SHA-256 $(cut -d' ' -f1 Method-Trace.apk.sha256)"
+            echo "- Certificate SHA-256 $cert"
+            echo "- [Android checks]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID) for $GITHUB_SHA"
+          } > notes.md
+          # Keep a superseded build from taking over the stable link on a rerun.
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Branch advanced. Skip the older build."
+            exit 0
+          fi
+          gh release create "$tag" Method-Trace.apk Method-Trace.apk.sha256 \
+            --title "Method Trace $version · build $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            --target "$GITHUB_SHA" --notes-file notes.md --latest
+          mkdir downloaded
+          gh release download "$tag" --pattern Method-Trace.apk --dir downloaded
+          (cd downloaded && sha256sum -c ../Method-Trace.apk.sha256)
+          echo "[Download Method-Trace.apk]($GITHUB_SERVER_URL/$GH_REPO/releases/latest/download/Method-Trace.apk)" >> "$GITHUB_STEP_SUMMARY"

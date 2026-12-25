@@ -4,8 +4,8 @@ Method Trace inspects local Android packages for direct DEX references to select
 
 ## Try the preview
 
-1. Open [Android checks](https://github.com/1456319/License-tracer/actions/workflows/android.yml) and choose a successful run for the revision you want. Sign in to GitHub to download its **Method-Trace** artifact.
-2. Extract the ZIP and install the APK on an ARM64 Android phone or x86-64 emulator. The preview has its own package ID and uses the generated Android test signing key. It can coexist with the older Lovable build. Different CI builds can have different keys. Removing a previous preview to install another deletes that preview’s local reports.
+1. Download [Method-Trace.apk](https://github.com/1456319/License-tracer/releases/latest/download/Method-Trace.apk) from the [latest GitHub release](https://github.com/1456319/License-tracer/releases/latest). The release also includes the APK checksum and signing certificate fingerprint.
+2. Install the APK on an ARM64 Android phone or x86-64 emulator. The preview has its own package ID and uses the generated Android test signing key. It can coexist with the older Lovable build. Different CI builds can have different keys. Removing a previous preview to install another deletes that preview’s local reports.
 3. In **Inspect**, tap **Import APK** for an individual file, or **Choose installed app** to search visible launcher apps. Android must permit reading the APK. An installed scan includes readable base and split APKs. A file scan covers only the file selected.
 4. Open **Explore APK findings**, filter or search, and select a finding. **DEX evidence** gives a code-unit offset within the containing method. **Direct callers** lists independent references. Tap **Save method** to bookmark it.
 5. Switch reports in **Library**. **Settings** lets you hide examples and check Android engine availability. A separate, optional root diagnostic runs only on explicit request. Neither scan path uses root.
@@ -22,6 +22,10 @@ New installations start with no APK selected. To try sample data, tap **Open sam
 4. Open **Explore APK findings** to view the report. Use **Library** for earlier scans. The action uses the selected file only, even if the package has other splits. Archives such as APKS and XAPK are unsupported.
 
 If the action is hidden, check **Tools → Plugins**, the file extension and the file-menu visibility settings. The file needs a temporary Android read grant. Copying a large APK needs free cache space. A failed import keeps the previous report selected.
+
+## Automatic APK releases
+
+A successful Android workflow on `main` or `release/android` publishes a new GitHub release after the emulator checks pass. Each release has its own tag and the same asset name, `Method-Trace.apk`. The download link above follows the latest release. A failed check leaves the previous release available. Pull request builds and local Gradle builds do not publish. You can also run **Method Trace Android** manually on either release branch.
 
 ## Build and verify
 
