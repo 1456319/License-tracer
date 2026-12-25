@@ -1,4 +1,4 @@
-"""Check bundled app identity and read-only scanner markers, including R8 builds."""
+"""Check bundled app identity and scanner markers, including R8 builds."""
 import io
 import json
 from pathlib import Path

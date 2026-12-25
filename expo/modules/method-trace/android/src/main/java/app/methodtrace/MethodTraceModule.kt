@@ -71,7 +71,7 @@ class MethodTraceModule : Module() {
     }
 
     AsyncFunction("requestRoot") {
-      // This fixed diagnostic command cannot run user input or alter any APK.
+      // Fixed diagnostic command; does not accept user input.
       try {
         val process = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
         rootProcess = process

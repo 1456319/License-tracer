@@ -46,7 +46,7 @@ export function SampleNotice({ compact = false, appId }: { compact?: boolean; ap
   const report = state.reports.find(r => r.app.id === (appId ?? state.selectedAppId));
   return <View className="flex-row items-start gap-stack">
     <Icon name="info.circle" size={15} color={c.mutedForeground} />
-    <Text className="flex-1 text-[13px] leading-[19px] text-muted-foreground">{report ? `Static APK references. ${report.methodsScanned.toLocaleString()} methods inspected across ${report.dexEntries.length} DEX files. Not proof of execution or complete coverage.` : compact ? 'Example APK · read-only evidence' : 'Sample workspace. These are illustrative methods, not results from an imported APK.'}</Text>
+    <Text className="flex-1 text-[13px] leading-[19px] text-muted-foreground">{report ? `Static APK references. ${report.methodsScanned.toLocaleString()} methods inspected across ${report.dexEntries.length} DEX files. Not proof of execution or complete coverage.` : compact ? 'Example APK · sample evidence' : 'Sample workspace. These are illustrative methods, not results from an imported APK.'}</Text>
   </View>;
 }
 export function PackageIdentity({ app, trailing = false }: { app: InspectionPackage; trailing?: boolean }) {

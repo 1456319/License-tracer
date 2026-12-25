@@ -12,7 +12,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.*;
 
-/** Read-only API-reference index. Does not execute, rewrite or decompile app code. */
+/** API-reference index. Does not execute or decompile app code. */
 public final class DexScanner {
   public interface Progress { void update(String stage, int current, int total); }
   public static final long MAX_APK = 200L * 1024 * 1024;
@@ -183,7 +183,7 @@ public final class DexScanner {
     Map<String, Object> output = new LinkedHashMap<>();
     output.put("findings", results); output.put("dexEntries", entries); output.put("methodsScanned", methods);
     output.put("elapsedMs", (System.nanoTime() - started) / 1_000_000L);
-    output.put("limitations", Arrays.asList("Direct DEX API references only; not exhaustive control-flow or runtime tracing.", "Reflection, dynamic loading, native code, custom licensing and server-side decisions are not resolved.", "Cryptographic checks are not analyzed. No APK modifications are performed.", "Java lines appear only when DEX debug positions exist; bytecode offsets are authoritative.", "Process and activity close APIs can represent normal navigation or affect other processes; execution is not proven.", "At most 100 direct caller sites per finding are shown; any truncation is marked."));
+    output.put("limitations", Arrays.asList("Direct DEX API references only; not exhaustive control-flow or runtime tracing.", "Reflection, dynamic loading, native code, custom licensing and server-side decisions are not resolved.", "Cryptographic checks are not analyzed.", "Java lines appear only when DEX debug positions exist; bytecode offsets are authoritative.", "Process and activity close APIs can represent normal navigation or affect other processes; execution is not proven.", "At most 100 direct caller sites per finding are shown; any truncation is marked."));
     progress.update("Complete", dexes.size(), dexes.size());
     return output;
   }

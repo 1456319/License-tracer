@@ -25,7 +25,7 @@ export default function AboutScreen() {
     </View>
     <View>
       <SectionTitle title="Limits and privacy" />
-      <Text className="text-[15px] text-muted-foreground leading-[23px]">Use only apps you own or are authorized to inspect. Reports and bookmarks stay on this device. Examples contain invented source code. Real reports show static references. This app does not modify APKs, decompile Java, analyze cryptographic checks or trace runtime behavior.</Text>
+      <Text className="text-[15px] text-muted-foreground leading-[23px]">Use only apps you own or are authorized to inspect. Reports and bookmarks stay on this device. Examples contain invented source code. Real reports show static references. This app does not decompile Java, analyze cryptographic checks or trace runtime behavior.</Text>
     </View>
     <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://github.com/1456319/License-tracer').catch(() => toast.show({ message: 'Could not open GitHub.' }))} className="min-h-[52px] rounded-control bg-secondary px-inset flex-row items-center gap-item">
       <Text className="flex-1 text-[15px] text-primary font-semibold">Project on GitHub</Text>

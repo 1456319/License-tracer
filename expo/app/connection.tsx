@@ -14,7 +14,7 @@ export default function ConnectionScreen() {
       <Icon name="scope" size={36} color={c.primary} />
       <Text className="text-[26px] font-semibold text-foreground">{device ? 'Android engine connected' : 'Android engine unavailable'}</Text>
       {device ? <Text className="text-muted-foreground">{device.manufacturer} · {device.model} · Android API {device.apiLevel}</Text> : null}
-      <Text className="text-[15px] leading-[22px] text-muted-foreground">Inspect apps you own or are authorized to review. The scanner reads local DEX files without running or changing the app. Scans use ordinary Android permissions.</Text>
+      <Text className="text-[15px] leading-[22px] text-muted-foreground">Inspect apps you own or are authorized to review. The scanner inspects local DEX files without running the app. Scans use ordinary Android permissions.</Text>
     </View>
     <AnalysisActions />
     {device ? <View className="gap-item">
