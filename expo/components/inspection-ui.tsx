@@ -77,9 +77,9 @@ export function EmptyWorkspace({ onRestore }: { onRestore: () => void }) {
   const c = useThemeColors();
   return <View className="px-margin py-pause gap-group items-center">
     <View className="w-[80px] h-[80px] rounded-hero bg-secondary items-center justify-center"><Icon name="scope" size={36} color={c.primary} /></View>
-    <Text className="text-[22px] font-semibold text-foreground text-center">A clear workspace.</Text>
-    <Text className="text-[15px] leading-[22px] text-muted-foreground text-center">Import an APK through Android connection, or explore the example methods.</Text>
+    <Text className="text-[22px] font-semibold text-foreground text-center">No APK selected</Text>
+    <Text className="text-[15px] leading-[22px] text-muted-foreground text-center">Import an APK or choose an installed app from Inspect. You can also explore sample data.</Text>
     <Pressable accessibilityRole="button" onPress={() => router.push('/connection')} className="min-h-[52px] px-margin rounded-control bg-secondary items-center justify-center active:opacity-80"><Text className="text-[15px] font-semibold text-secondary-foreground">Android connection</Text></Pressable>
-    <Pressable accessibilityRole="button" onPress={onRestore} className="min-h-[52px] px-margin rounded-control bg-primary items-center justify-center active:opacity-80"><Text className="text-[15px] font-semibold text-primary-foreground">Open sample workspace</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={onRestore} className="min-h-[52px] px-margin items-center justify-center active:opacity-80"><Text className="text-[15px] font-semibold text-primary">Open sample workspace</Text></Pressable>
   </View>;
 }

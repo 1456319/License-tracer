@@ -42,6 +42,20 @@ def launch():
     adb("shell", "am", "start", "-W", "-n", package + "/.MainActivity")
 
 
+def import_file(source, name):
+    path = "/sdcard/Download/" + name + ".apk"
+    adb("push", source, path)
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+        "-d", "file://" + path)
+    find("Import APK", tap=True)
+    try:
+        find(name, tap=True, timeout=8)
+    except AssertionError:
+        find("Show roots", tap=True)
+        find("Downloads", tap=True)
+        find(name, tap=True)
+
+
 def test():
     [apk] = glob.glob("Method-Trace-*.apk")
     # Give the native tab bar and method actions room on small test profiles.
@@ -49,6 +63,7 @@ def test():
     adb("install", "-r", apk)
     adb("install", "-r", "fixture/fixture.apk")
     launch()
+    find("No APK selected")
     find("Choose installed app", tap=True)
     find("app.methodtrace.fixture", tap=True)
     find("APK REPORT")
@@ -68,19 +83,17 @@ def test():
     find("Saved (1)")
     print("Installed APK → DEX → callers → persisted bookmark passed", flush=True)
 
-    # File import must make a new report for the same package, not reuse its saved entry.
-    adb("push", "fixture/fixture.apk", "/sdcard/Download/TraceFixture.apk")
-    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-        "-d", "file:///sdcard/Download/TraceFixture.apk")
+    # A bad document must not displace the selected report or leave the picker busy.
     adb("shell", "am", "force-stop", package)
     launch()
-    find("Import APK", tap=True)
-    try:
-        find("TraceFixture", tap=True, timeout=8)
-    except AssertionError:
-        find("Show roots", tap=True)
-        find("Downloads", tap=True)
-        find("TraceFixture", tap=True)
+    import_file("app.json", "InvalidFixture")
+    find("Choose a readable Android APK")
+    find("APK REPORT")
+    find("app.methodtrace.fixture")
+    print("Invalid document preserved the selected report", flush=True)
+
+    # Retrying with the same package must produce a separate report.
+    import_file("fixture/fixture.apk", "TraceFixture")
     find("APK REPORT")
     find("app.methodtrace.fixture")
     find("Explore APK findings", tap=True)

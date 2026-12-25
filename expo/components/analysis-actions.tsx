@@ -1,12 +1,17 @@
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { cancelScan, inspectApk, useInspection } from '@/lib/inspection';
+import { retryLoad, continueWithoutSaving, cancelScan, inspectApk, useInspection } from '@/lib/inspection';
 import { nativeInspection, nativeUnavailableReason } from '@/lib/native-inspection';
 
 export function AnalysisActions() {
   const state = useInspection();
   const disabled = !nativeInspection || !state.loaded || state.root === 'checking';
   const { progress } = state;
+  if (!state.loaded && state.storageError) return <View className="gap-item">
+    <Text accessibilityLiveRegion="polite" className="text-destructive">Could not load saved reports. Retry or work temporarily without replacing them.</Text>
+    <AnalysisButton label="Retry loading reports" onPress={() => { void retryLoad(); }} />
+    <AnalysisButton label="Continue without saving" secondary onPress={continueWithoutSaving} />
+  </View>;
   return <View className="gap-item">
     {state.scanning ? <View accessibilityLiveRegion="polite" className="bg-muted rounded-control p-inset gap-item">
       <Text className="text-[15px] font-medium text-foreground">{progress?.stage ?? 'Inspecting APK'}</Text>
@@ -21,7 +26,7 @@ export function AnalysisActions() {
     </>}
     {!nativeInspection ? <Text className="text-[13px] leading-[20px] text-muted-foreground">{nativeUnavailableReason}</Text> : null}
     {state.scanError ? <Text accessibilityLiveRegion="polite" className="text-[13px] leading-[20px] text-destructive">{state.scanError}</Text> : null}
-    {state.storageError ? <Text accessibilityLiveRegion="polite" className="text-[13px] text-destructive">Local storage is unavailable. Changes may not survive a restart.</Text> : null}
+    {state.storageError ? <Text accessibilityLiveRegion="polite" className="text-[13px] text-destructive">{state.temporary ? 'Temporary workspace. Scans and bookmarks will be lost when you close the app.' : 'Local storage is unavailable. Changes may not survive a restart.'}</Text> : null}
   </View>;
 }
 

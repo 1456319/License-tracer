@@ -19,6 +19,17 @@ Run `python3 expo/tests/android/verify-apk.py License-Logic-Tracer-7b3abb3.zip` 
 | Medium | Independent caller sites looked like an ordered execution path. No-caller and truncation cases were silent. | [Method details](expo/app/method/%5Bid%5D.tsx) label static DEX evidence and list separate direct callers. No synthetic source lines or runtime paths are generated for scans. |
 | Medium | Previously there was no repeatable Android build in GitHub. | [Android CI](.github/workflows/android.yml) installs locked dependencies, runs tests and both type checks, verifies Expo module registration, builds a separate preview, checks packaged content and tests a generated APK on an emulator. |
 
+## Follow-up audit for 1.0.2 (4)
+
+At `e578536` both Android entry points already called the same scanner. The README described value editing and exit prevention, but the [module](expo/modules/method-trace/android/src/main/java/app/methodtrace/MethodTraceModule.kt) exports document selection, app listing, analysis, cancellation, device information and a root diagnostic. The UI renders static reports.
+
+- **Saved reports could be lost.** Simulate a rejected storage read with a previously saved report, then toggle examples. The old store wrote an empty report list over the original. [Startup recovery](expo/lib/inspection-store.ts) now blocks writes until a successful read. An explicit temporary session allows scanning without writing to storage.
+- **Scan progress could be stale.** If listener removal failed, an old callback could update the next scan. A per-scan guard now ignores completed subscriptions.
+- **First launch showed invented findings.** The workspace now starts with the scan buttons and no selected APK. Existing example preferences are restored.
+- **File metadata could abort import.** Source inspection found that querying a display name could throw even after Android copied and parsed the file. The import now falls back to a generic name when this optional field is unavailable. A provider that refuses metadata still needs a device check.
+
+Run `cd expo && node --test tests/*.test.mjs` to reproduce the controller checks. The [Android smoke test](expo/tests/android/smoke.py) also checks first launch and recovery from an invalid document before importing a valid APK. The tests use generated fixtures and require no root access.
+
 ## Limits to keep in view
 
 - The [scanner](expo/modules/method-trace/android/src/main/java/app/methodtrace/DexScanner.java) counts matching instructions, not unique methods. Calls to billing APIs can be routine purchases. Closing an activity can be normal navigation. Missing matches cannot rule out licensing or exit logic.

@@ -1,6 +1,6 @@
 # Method Trace for Android
 
-Method Trace reads APKs and lists direct DEX references to selected Android billing, licensing, activity-close and process-exit APIs. Use it on software you own or have permission to inspect. Scans run locally and are capable of tracing even highly obfuscated licensure values and tangental checks straight to the source. It can then output an analysis and change values within the app, preventing the app from closing itself and modifying any values hunted down. 
+Method Trace inspects local Android packages for direct DEX references to selected billing, licensing, activity-close and process-exit APIs. Use it on apps you own or have permission to inspect. Reports show where a reference occurs and which methods directly call the containing method. Static references alone cannot establish why an app exited or whether a licensing decision succeeded. This preview has no runtime tracing or value editing engine.
 
 ## Try the preview
 
@@ -10,7 +10,9 @@ Method Trace reads APKs and lists direct DEX references to selected Android bill
 4. Open **Explore APK findings**, filter or search, and select a finding. **DEX evidence** gives a code-unit offset within the containing method. **Direct callers** lists independent references. Tap **Save method** to bookmark it.
 5. Switch reports in **Library**. **Settings** lets you hide examples and check Android engine availability. A separate, optional root diagnostic runs only on explicit request. Neither scan path uses root.
 
-**Version 1.0.1 (3)** is a standalone test build. The original ZIP at the repository root is historical. Expo Go and web previews cannot load this custom Android engine.
+New installations start with no APK selected. To try sample data, tap **Open sample workspace**. If saved reports cannot be loaded, tap **Retry loading reports** or **Continue without saving**. Temporary scans and bookmarks disappear when the app closes. Reopen the app to load the original workspace.
+
+**Version 1.0.2 (4)** is a standalone test build. The original ZIP at the repository root is historical. Expo Go and web previews cannot load this custom Android engine.
 
 ## Build and verify
 

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Method Trace",
     "slug": "p01e575440d404553bf491bdfeeccc24d",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/method-trace-icon.png",
     "userInterfaceStyle": "automatic",
@@ -28,7 +28,7 @@
     ],
     "android": {
       "package": "app.p01e575440d404553bf491bdfeeccc24d.preview",
-      "versionCode": 3
+      "versionCode": 4
     }
   }
 }

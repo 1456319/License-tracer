@@ -139,9 +139,15 @@ class MethodTraceModule : Module() {
               packageName = info.packageName
               name = app?.let { pm.getApplicationLabel(it).toString() } ?: packageName
               version = info.versionName ?: "Unknown"
-              filename = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-              } ?: "Selected APK"
+              // A readable document need not support a separate metadata query.
+              filename = try {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                  val column = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                  if (column >= 0 && it.moveToFirst()) it.getString(column) else null
+                }
+              } catch (_: RuntimeException) {
+                null
+              }?.takeIf { it.isNotBlank() } ?: "Selected APK"
               files = listOf(copy)
             }
             val id = "apk-" + UUID.randomUUID().toString()
