@@ -30,6 +30,12 @@ At `e578536` both Android entry points already called the same scanner. The READ
 
 Run `cd expo && node --test tests/*.test.mjs` to reproduce the controller checks. The [Android smoke test](expo/tests/android/smoke.py) also checks first launch and recovery from an invalid document before importing a valid APK. The tests use generated fixtures and require no root access.
 
+## MP Manager integration for 1.0.3 (5)
+
+The [plugin entry](expo/modules/method-trace/android/src/main/java/app/methodtrace/MpFileActivity.kt) implements the [public file action](https://github.com/AbdurazaaqMohammed/MP-Manager/blob/main/docs/THIRD_PARTY_PLUGINS.md). It asks for confirmation before copying one granted content URI to the app cache. The Android scanner consumes the private copy using a single-use identifier. No storage path, root grant or executable command is accepted from the sender. Normal scan cancellation, report validation and retention apply. If Android kills the process during a handoff, repeat the action. A temporary file can remain in the cache following an abrupt process kill.
+
+The [test sender](expo/tests/android/PluginSender.java) runs under a separate Android UID, discovers the exported action, checks metadata and shares its own APK through a temporary URI grant. It deliberately refuses the optional display-name lookup. The smoke test checks cold and warm handoffs and independent bookmarks. This simulates the documented contract. It cannot establish that a specific MP Manager release shows the menu item or that a particular device grants access to every file.
+
 ## Limits to keep in view
 
 - The [scanner](expo/modules/method-trace/android/src/main/java/app/methodtrace/DexScanner.java) counts matching instructions, not unique methods. Calls to billing APIs can be routine purchases. Closing an activity can be normal navigation. Missing matches cannot rule out licensing or exit logic.

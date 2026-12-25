@@ -2,12 +2,14 @@
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "../global.css";
 import Constants from "expo-constants";
-import { Stack, ThemeProvider } from "expo-router";
+import { router, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { colorScheme } from "nativewind";
 import { ReduceMotionSync } from "../lib/motion";
-import { useLayoutEffect } from "react";
-import { Platform } from "react-native";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { AppState, Platform } from "react-native";
+import { inspectPluginFile, useInspection } from "../lib/inspection";
+import { nativeInspection } from "../lib/native-inspection";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { platformStackOptions } from "../components/native/stackOptions";
@@ -20,6 +22,29 @@ declare const document: {
 };
 
 const userInterfaceStyle = Constants.expoConfig?.userInterfaceStyle ?? "light";
+
+// The plugin receives a short-lived grant in a separate Android activity. Check
+// for its one-shot import on startup, resume, or completion of a concurrent scan.
+function PluginImport() {
+  const { loaded, scanning, root } = useInspection();
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    if (!loaded || scanning || root === "checking") return;
+    const consume = () => {
+      const token = nativeInspection?.pendingPluginFile?.();
+      if (!token || token === last.current) return;
+      last.current = token;
+      router.navigate("/(tabs)/inspect");
+      void inspectPluginFile(token);
+    };
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "active") consume();
+    });
+    if (AppState.currentState !== "background") consume();
+    return () => subscription.remove();
+  }, [loaded, scanning, root]);
+  return null;
+}
 
 export default function RootLayout() {
   const scheme = useAppColorScheme();
@@ -57,6 +82,7 @@ export default function RootLayout() {
             <Stack.Screen name="connection" options={{ headerShown: true, title: "Android connection", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, headerTintColor: colors.foreground, headerTitleStyle: { color: colors.foreground }, contentStyle: { backgroundColor: colors.background } }} />
             <Stack.Screen name="about" options={{ headerShown: true, title: "About Method Trace", headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, headerTintColor: colors.foreground, headerTitleStyle: { color: colors.foreground }, contentStyle: { backgroundColor: colors.background } }} />
           </Stack>
+          {Platform.OS === "android" ? <PluginImport /> : null}
           <ToastHost />
         </ThemeProvider>
       </SafeAreaProvider>

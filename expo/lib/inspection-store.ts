@@ -132,13 +132,22 @@ export function createInspectionStore(
     try { engine?.cancel(); } catch { /* Discard any eventual result below. */ }
   }
 
-  async function inspectApk(packageName?: string) {
+  function inspectApk(packageName?: string) {
+    return scan(packageName);
+  }
+
+  function inspectPluginFile(token: string) {
+    if (!token.startsWith('mp:')) return Promise.resolve(false);
+    return scan(undefined, token);
+  }
+
+  async function scan(packageName?: string, pluginFile?: string) {
     if (!state.loaded || state.scanning || state.root === 'checking') return false;
     if (!engine) { publish({ scanError: unavailable }); return false; }
     const installed = packageName !== undefined;
     cancelled = false;
     publish({ scanning: true, scanError: null, progress: {
-      stage: installed ? 'Reading installed APKs' : 'Choose an APK in the file chooser', current: 0, total: 0,
+      stage: installed ? 'Reading installed APKs' : pluginFile ? 'Inspecting shared APK' : 'Choose an APK in the file chooser', current: 0, total: 0,
     } });
     let listening = true;
     let subscription: { remove(): void } | undefined;
@@ -146,7 +155,7 @@ export function createInspectionStore(
       subscription = engine.addListener('onProgress', progress => {
         if (listening && !cancelled && state.scanning) publish({ progress });
       });
-      const source = packageName ?? await engine.pickApk();
+      const source = packageName ?? pluginFile ?? await engine.pickApk();
       if (!source || cancelled) return false;
       const report: unknown = await engine.analyze(source, installed);
       if (cancelled) return false;
@@ -169,7 +178,7 @@ export function createInspectionStore(
   return {
     getState: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    load, retryLoad, continueWithoutSaving, choosePackage, saveFinding, setSamplesVisible, checkRoot, cancelScan, inspectApk,
+    load, retryLoad, continueWithoutSaving, choosePackage, saveFinding, setSamplesVisible, checkRoot, cancelScan, inspectApk, inspectPluginFile,
     flush: () => queue,
   };
 }

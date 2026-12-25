@@ -7,7 +7,7 @@ import { createInspectionStore, visiblePackages } from './inspection-store';
 export type { Category, Finding, FindingFilter } from './inspection-data';
 
 const store = createInspectionStore(AsyncStorage, nativeInspection, nativeUnavailableReason, scanErrorMessage);
-export const { retryLoad, continueWithoutSaving, choosePackage, saveFinding, setSamplesVisible, checkRoot, cancelScan, inspectApk } = store;
+export const { retryLoad, continueWithoutSaving, choosePackage, saveFinding, setSamplesVisible, checkRoot, cancelScan, inspectApk, inspectPluginFile } = store;
 
 export function useInspection() {
   const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
