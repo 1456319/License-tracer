@@ -13,7 +13,10 @@ export default function InspectScreen() {
   const intent = useRef(0);
   const c = useThemeColors();
   const app = visiblePackages(state).find(p => p.id === state.selectedAppId);
-  if (!app || !state.loaded) return <Page><View className="px-margin mb-group"><AnalysisActions /></View>{state.loaded ? <EmptyWorkspace onRestore={() => setSamplesVisible(true)} /> : null}</Page>;
+  if (!app || !state.loaded) return <><ScreenActions /><Page testID="inspect-screen">
+    <View className="px-margin mb-group"><AnalysisActions /></View>
+    {state.loaded && !state.scanning ? <EmptyWorkspace onRestore={() => setSamplesVisible(true)} /> : null}
+  </Page></>;
   const matches = selectFindings(app.id);
   const report = currentReport();
   const licenses = matches.filter(f => f.category === 'Licensing').length;

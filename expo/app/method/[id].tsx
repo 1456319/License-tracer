@@ -26,6 +26,10 @@ export default function MethodScreen() {
   function toggle() {
     if (!state.loaded) return;
     saveFinding(id);
+    if (state.temporary) {
+      toast.show({ message: saved ? 'Removed from temporary bookmarks' : 'Bookmarked for this session only', symbol: 'bookmark' });
+      return;
+    }
     toast.show({ message: saved ? 'Method removed from saved' : 'Added to saved methods', symbol: saved ? 'bookmark' : 'bookmark.fill' });
   }
   return <><HeaderActions actions={[{ icon: saved ? 'bookmark.fill' : 'bookmark', label: saved ? 'Unsave method' : 'Save method', onPress: toggle }]} />
@@ -42,7 +46,7 @@ export default function MethodScreen() {
         {method.callersTruncated ? <Text className="text-muted-foreground">Only the first {method.callers.length} call sites are shown.</Text> : null}
       </View> : <View className="mt-group">{method.callers.map((caller, i) => <View key={`${caller.method}-${i}`} className="flex-row gap-inset min-h-[96px]"><View className="items-center"><View className={`w-[32px] h-[32px] rounded-control items-center justify-center ${i === method.callers.length - 1 ? 'bg-primary' : 'bg-secondary'}`}><Text className={`text-[13px] font-semibold ${i === method.callers.length - 1 ? 'text-primary-foreground' : 'text-secondary-foreground'}`}>{i + 1}</Text></View>{i < method.callers.length - 1 ? <View className="w-hairline flex-1 bg-border my-inline" /> : null}</View><View className="flex-1 gap-stack pb-group"><Text className="text-[13px] font-mono font-semibold text-foreground">{caller.method}</Text><Text className="text-[13px] text-muted-foreground">{caller.owner}</Text><Text className="text-[13px] leading-[20px] text-muted-foreground">{caller.note}</Text></View></View>)}</View>}
       <View className="mt-group"><SectionTitle title="Why this was flagged" /><View className="flex-row gap-item"><Icon name="checkmark.circle" size={19} color={c.primary} /><Text className="flex-1 text-[15px] leading-[22px] text-foreground">{method.evidence}</Text></View></View>
-      {state.storageError ? <Text className="mt-item text-destructive">Could not save changes locally.</Text> : null}
+      {state.storageError ? <Text className="mt-item text-destructive">{state.temporary ? 'Temporary workspace. Bookmarks last only for this session.' : 'Could not save changes locally.'}</Text> : null}
       <View className="mt-group"><SampleNotice appId={method.appId} /></View>
       <Pressable disabled={!state.loaded} accessibilityRole="button" onPress={toggle} className="mt-group min-h-[52px] rounded-control bg-primary flex-row items-center justify-center px-inset gap-item active:opacity-70"><Icon name={saved ? 'bookmark.fill' : 'bookmark'} color={c.primaryForeground} size={20} /><Text className="text-[15px] font-semibold text-primary-foreground">{saved ? 'Remove from saved' : 'Save method'}</Text></Pressable>
     </ScrollView>
