@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -28,6 +27,7 @@ class MethodTraceModule : Module() {
     Events("onProgress")
 
     Function("device") { mapOf("model" to Build.MODEL, "manufacturer" to Build.MANUFACTURER, "apiLevel" to Build.VERSION.SDK_INT) }
+    Function("pendingPluginFile") { ApkInput.pending.get()?.token }
     Function("cancel") { cancelled.set(true) }
 
     AsyncFunction("pickApk") { promise: Promise ->
@@ -111,25 +111,21 @@ class MethodTraceModule : Module() {
               version = info.versionName ?: "Unknown"
               filename = "Installed package (${files.size} APK files)"
             } else {
-              val uri = Uri.parse(source)
-              if (uri.scheme != "content") throw DexScanner.ScanStopped("invalid_apk")
-              val copy = File.createTempFile("method-trace-", ".apk", context.cacheDir)
-              temporary = copy
-              sendEvent("onProgress", mapOf("stage" to "Reading selected APK", "current" to 0, "total" to 0))
-              context.contentResolver.openInputStream(uri).use { input ->
-                requireNotNull(input)
-                copy.outputStream().use { out ->
-                  val buffer = ByteArray(16384)
-                  var total = 0L
-                  while (true) {
-                    if (cancelled.get()) throw DexScanner.ScanStopped("cancelled")
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    total += n
-                    if (total > DexScanner.MAX_APK) throw DexScanner.ScanStopped("apk_limit")
-                    out.write(buffer, 0, n)
-                  }
+              val copy: File
+              if (source.startsWith("mp:")) {
+                val pending = ApkInput.pending.get()
+                if (pending == null || pending.token != source || !ApkInput.pending.compareAndSet(pending, null)) {
+                  throw DexScanner.ScanStopped("apk_unreadable")
                 }
+                copy = pending.file
+                temporary = copy
+                filename = pending.name
+              } else {
+                val uri = Uri.parse(source)
+                sendEvent("onProgress", mapOf("stage" to "Reading selected APK", "current" to 0, "total" to 0))
+                copy = ApkInput.copy(context, uri, cancelled)
+                temporary = copy
+                filename = ApkInput.displayName(context, uri)
               }
               @Suppress("DEPRECATION") val info = pm.getPackageArchiveInfo(copy.path, 0)
                 ?: throw DexScanner.ScanStopped("invalid_apk")
@@ -139,15 +135,6 @@ class MethodTraceModule : Module() {
               packageName = info.packageName
               name = app?.let { pm.getApplicationLabel(it).toString() } ?: packageName
               version = info.versionName ?: "Unknown"
-              // A readable document need not support a separate metadata query.
-              filename = try {
-                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                  val column = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                  if (column >= 0 && it.moveToFirst()) it.getString(column) else null
-                }
-              } catch (_: RuntimeException) {
-                null
-              }?.takeIf { it.isNotBlank() } ?: "Selected APK"
               files = listOf(copy)
             }
             val id = "apk-" + UUID.randomUUID().toString()

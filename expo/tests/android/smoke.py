@@ -27,7 +27,7 @@ def find(label, tap=False, timeout=40):
         screen = nodes()
         for n in screen:
             values = [n.get("text", ""), n.get("content-desc", "")]
-            if not any(label in v for v in values):
+            if not any(label.casefold() in v.casefold() for v in values):
                 continue
             print("Tap" if tap else "Found", label, flush=True)
             if tap:
@@ -54,6 +54,22 @@ def import_file(source, name):
         find("Show roots", tap=True)
         find("Downloads", tap=True)
         find(name, tap=True)
+
+
+def send_plugin():
+    # The sender launches once in onCreate. A normal 'am start' can just bring
+    # its previous task forward to deliver the pending activity result. Give the
+    # sender a fresh task each time (NEW_TASK | MULTIPLE_TASK), never restart the
+    # receiving Method Trace process to make the second request succeed.
+    print(adb("shell", "am", "start", "-W", "-f", "0x18000000", "-n",
+              "app.methodtrace.fixture/.PluginSender", "--es", "target", package), flush=True)
+    find("Inspect shared APK?")
+    find("Scan APK", tap=True)
+    find("APK REPORT")
+    find("app.methodtrace.fixture")
+    find("Explore APK findings", tap=True)
+    find("Saved (0)")
+    find("closeFixture()")
 
 
 def test():
@@ -101,9 +117,24 @@ def test():
     find("closeFixture()")
     print("Document picker → independent APK report passed", flush=True)
 
+    # The synthetic sender grants one URI only during the exported activity.
+    # Clear just this disposable emulator installation before the cold start.
+    adb("shell", "pm", "clear", package)
+    send_plugin()
+    find("closeFixture()", tap=True)
+    find("Save method", tap=True)
+    find("Unsave method")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find("Saved (1)")
+    before = adb("shell", "pidof", package)
+    send_plugin()
+    assert before and adb("shell", "pidof", package) == before, "Method Trace restarted during handoff"
+    print("MP file-menu contract → cold and warm scans passed", flush=True)
+
 
 try:
     test()
 except Exception:
+    print(adb("logcat", "-d", "-t", "800", "ActivityTaskManager:I", "ActivityManager:I", "*:S")[-6000:])
     print(adb("logcat", "-d", "-t", "500", "AndroidRuntime:E", "ReactNativeJS:V", "*:S")[-4000:])
     raise

@@ -12,7 +12,16 @@ Method Trace inspects local Android packages for direct DEX references to select
 
 New installations start with no APK selected. To try sample data, tap **Open sample workspace**. If saved reports cannot be loaded, tap **Retry loading reports** or **Continue without saving**. Temporary scans and bookmarks disappear when the app closes. Reopen the app to load the original workspace.
 
-**Version 1.0.2 (4)** is a standalone test build. The original ZIP at the repository root is historical. Expo Go and web previews cannot load this custom Android engine.
+**Version 1.0.3 (5)** is a standalone test build. The original ZIP at the repository root is historical. Expo Go and web previews cannot load this custom Android engine.
+
+## Use from MP Manager
+
+1. Install the Method Trace preview alongside a version of MP Manager that supports [third-party file actions](https://github.com/AbdurazaaqMohammed/MP-Manager/blob/main/docs/THIRD_PARTY_PLUGINS.md).
+2. In MP Manager, go to **Tools → Plugins**, find **Inspect with Method Trace**, and enable it after verifying the signing certificate. A preview signed with a different key needs a fresh trust decision. The standalone launcher still works.
+3. Select **one .apk file** in MP Manager's file menu, choose **Inspect with Method Trace**, then confirm **Scan APK**. Method Trace opens its usual report. No extra file picker or root check is required.
+4. Open **Explore APK findings** to view the report. Use **Library** for earlier scans. The action uses the selected file only, even if the package has other splits. Archives such as APKS and XAPK are unsupported.
+
+If the action is hidden, check **Tools → Plugins**, the file extension and the file-menu visibility settings. The file needs a temporary Android read grant. Copying a large APK needs free cache space. A failed import keeps the previous report selected.
 
 ## Build and verify
 

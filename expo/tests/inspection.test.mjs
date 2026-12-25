@@ -261,3 +261,19 @@ test('a stale progress callback cannot replace the progress of a new scan', asyn
   assert.equal(store.getState().progress.stage, 'Current');
   assert.equal(await next, true);
 });
+
+test('MP file action uses the report pipeline without the picker, an installed scan or root', async () => {
+  const { store, calls, engine } = setup();
+  await store.load();
+  assert.equal(await store.inspectPluginFile('file:///untrusted'), false);
+  assert.equal(await store.inspectPluginFile('mp:test'), true);
+  assert.deepEqual(calls[0], ['mp:test', false]);
+  assert.equal(store.getState().selectedAppId, 'apk-1');
+  assert.equal(store.getState().reports[0].installed, false);
+  const previous = store.getState().reports;
+  engine.analyze = async () => report('apk-unexpected', true);
+  assert.equal(await store.inspectPluginFile('mp:second'), false);
+  assert.equal(store.getState().reports, previous);
+  assert.equal(store.getState().scanError, 'invalid_report');
+  assert.ok(!calls.includes('picker') && !calls.includes('root'));
+});
