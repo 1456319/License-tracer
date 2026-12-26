@@ -22,9 +22,15 @@ def nodes(deadline):
     return list(ET.fromstring(xml).iter("node"))
 
 
-def find(label, tap=False, timeout=40):
+def tap_node(node):
+    x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2), timeout=5)
+
+
+def find(label, tap=False, timeout=40, *, startup=False):
     deadline = time.monotonic() + timeout
     last_screen, last_error = [], None
+    waited_for_launcher = False
     while time.monotonic() < deadline:
         try:
             screen = nodes(deadline)
@@ -33,14 +39,27 @@ def find(label, tap=False, timeout=40):
         except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             last_error = str(error)
             screen = []
+        # On a cold API 35 emulator the system launcher can stall during boot.
+        # Only its exact system dialog can be retried, once, within this deadline.
+        messages = [n.get("text", "") for n in screen if n.get("package") == "android"
+                    and n.get("text", "").endswith(" isn't responding")]
+        if messages:
+            wait = [n for n in screen if n.get("package") == "android"
+                    and n.get("text") == "Wait" and n.get("clickable") == "true"]
+            if not startup or waited_for_launcher or messages != ["Quickstep isn't responding"] or len(wait) != 1:
+                raise AssertionError(("Android app not responding", messages))
+            print("Quickstep isn't responding during startup. Tapping Wait once.", flush=True)
+            waited_for_launcher = True
+            tap_node(wait[0])
+            time.sleep(0.5)
+            continue
         for n in screen:
             values = [n.get("text", ""), n.get("content-desc", "")]
             if not any(label.casefold() in v.casefold() for v in values):
                 continue
             print("Tap" if tap else "Found", label, flush=True)
             if tap:
-                x, y, right, bottom = map(int, re.findall(r"\d+", n.get("bounds")))
-                adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+                tap_node(n)
             return
         time.sleep(min(0.5, max(0, deadline - time.monotonic())))
     raise AssertionError((label, last_error, [(n.get("text"), n.get("content-desc")) for n in last_screen][:60]))
@@ -93,7 +112,7 @@ def test():
     adb("install", "-r", apk)
     adb("install", "-r", "fixture/fixture.apk")
     launch()
-    find("No APK selected")
+    find("No APK selected", startup=True)
     find("Choose installed app", tap=True)
     find("app.methodtrace.fixture", tap=True)
     find("APK REPORT")

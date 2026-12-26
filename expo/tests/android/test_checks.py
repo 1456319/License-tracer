@@ -31,6 +31,34 @@ class ReleaseChecks(unittest.TestCase):
             self.assertEqual(adb.call_count, 3)
             self.assertTrue(all(0 < call.kwargs['timeout'] <= 3 for call in adb.call_args_list))
 
+    def test_startup_waits_once_for_quickstep_and_requires_the_real_screen(self):
+        dialog = """<hierarchy>
+          <node package="android" text="Quickstep isn't responding" />
+          <node package="android" text="Close app" clickable="true" bounds="[10,0][30,20]"/>
+          <node package="android" text="Wait" clickable="true" bounds="[10,30][30,50]"/>
+        </hierarchy>"""
+        ready = '<node text="No APK selected"/>'
+        # The first dump, a tap on Wait, then a fresh dump of the app.
+        with patch.object(smoke, 'adb', side_effect=["", dialog, "", "", ready]) as adb:
+            smoke.find("No APK selected", startup=True)
+            self.assertEqual(adb.call_args_list[2].args, ("shell", "input", "tap", "20", "40"))
+            self.assertEqual(adb.call_count, 5)
+        with patch.object(smoke, 'adb', side_effect=["", dialog, "", "", dialog]) as adb:
+            with self.assertRaisesRegex(AssertionError, 'Quickstep'):
+                smoke.find("No APK selected", startup=True)
+            self.assertEqual(adb.call_count, 5)
+
+    def test_never_dismiss_app_or_unrelated_system_failures(self):
+        for label in ["Method Trace", "Settings"]:
+            dialog = f"""<hierarchy>
+              <node package="android" text="{label} isn't responding"/>
+              <node package="android" text="Wait" clickable="true" bounds="[10,30][30,50]"/>
+            </hierarchy>"""
+            with patch.object(smoke, 'adb', side_effect=["", dialog]) as adb:
+                with self.assertRaisesRegex(AssertionError, label):
+                    smoke.find("No APK selected", startup=True)
+                self.assertEqual(adb.call_count, 2)
+
     def test_persistent_timeout_keeps_last_screen_and_original_error(self):
         replies = ["", '<node text="Previous"/>', subprocess.TimeoutExpired("adb", 0.1)]
         with patch.object(smoke, "adb", side_effect=replies):
