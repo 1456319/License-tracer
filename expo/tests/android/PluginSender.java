@@ -24,7 +24,8 @@ public final class PluginSender extends Activity {
         !"Inspect with Method Trace".equals(meta.getString(MP + "TITLE")) ||
         !"Fixture.apk".matches(meta.getString(MP + "FILE_PATTERN")) ||
         "Fixture.zip".matches(meta.getString(MP + "FILE_PATTERN"))) throw new AssertionError("File metadata mismatch");
-    Uri apk = Uri.parse("content://app.methodtrace.fixture.input/Fixture.apk");
+    String path = getIntent().getBooleanExtra("stall", false) ? "Stall.apk" : "Fixture.apk";
+    Uri apk = Uri.parse("content://app.methodtrace.fixture.input/" + path);
     ClipData clip = ClipData.newRawUri("Fixture", apk);
     if (getIntent().getBooleanExtra("multiple", false)) clip.addItem(new ClipData.Item(apk));
     action.setClassName(plugin.packageName, plugin.name);
@@ -42,6 +43,17 @@ public final class PluginSender extends Activity {
     public boolean onCreate() { return true; }
     public String getType(Uri uri) { return "application/vnd.android.package-archive"; }
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+      if ("r".equals(mode) && "/Stall.apk".equals(uri.getPath())) {
+        try {
+          ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+          new Thread(() -> {
+            // Keep the read pending until well after the test cancels the import.
+            try { Thread.sleep(120_000); } catch (InterruptedException ignored) { }
+            try { pipe[1].close(); } catch (IOException ignored) { }
+          }).start();
+          return pipe[0];
+        } catch (IOException e) { throw new FileNotFoundException(e.toString()); }
+      }
       if (!"r".equals(mode) || !"/Fixture.apk".equals(uri.getPath())) throw new FileNotFoundException();
       return ParcelFileDescriptor.open(new File(getContext().getApplicationInfo().sourceDir), ParcelFileDescriptor.MODE_READ_ONLY);
     }

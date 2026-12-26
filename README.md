@@ -10,9 +10,9 @@ Method Trace inspects local Android packages for direct DEX references to select
 4. Open **Explore APK findings**, filter or search, and select a finding. **DEX evidence** gives a code-unit offset within the containing method. **Direct callers** lists independent references. Tap **Save method** to bookmark it.
 5. Switch reports in **Library**. **Settings** lets you hide examples and check Android engine availability. A separate, optional root diagnostic runs only on explicit request. Neither scan path uses root.
 
-New installations start with no APK selected. To try sample data, tap **Open sample workspace**. If saved reports cannot be loaded, tap **Retry loading reports** or **Continue without saving**. Temporary scans and bookmarks disappear when the app closes. Reopen the app to load the original workspace.
+New installations start with no APK selected. To try sample data, tap **Open sample workspace**. If saved reports cannot be loaded, tap **Retry loading reports** or **Continue without saving**. Temporary scans and bookmarks disappear when the app closes. Reopen the app to load the original workspace. If only some reports load, Method Trace shows how many it recovered. **Replace saved copy with recovered reports** discards the unreadable entries and their bookmarks. **Continue without saving** keeps the original copy intact.
 
-**Version 1.0.3 (5)** is a standalone test build. The original ZIP at the repository root is historical. Expo Go and web previews cannot load this custom Android engine.
+**Version 1.0.4 (6)** is a standalone test build. The original ZIP at the repository root is historical. Expo Go and web previews cannot load this custom Android engine.
 
 ## Use from MP Manager
 
@@ -21,7 +21,7 @@ New installations start with no APK selected. To try sample data, tap **Open sam
 3. Select **one .apk file** in MP Manager's file menu, choose **Inspect with Method Trace**, then confirm **Scan APK**. Method Trace opens its usual report. No extra file picker or root check is required.
 4. Open **Explore APK findings** to view the report. Use **Library** for earlier scans. The action uses the selected file only, even if the package has other splits. Archives such as APKS and XAPK are unsupported.
 
-If the action is hidden, check **Tools → Plugins**, the file extension and the file-menu visibility settings. The file needs a temporary Android read grant. Copying a large APK needs free cache space. A failed import keeps the previous report selected.
+If the action is hidden, check **Tools → Plugins**, the file extension and the file-menu visibility settings. The file needs a temporary Android read grant. Copying a large APK needs free cache space. A failed import keeps the previous report selected. If the shared file is still pending, tap **Retry shared APK**. File copying has its own 90-second deadline. If a file provider stalls, cancel and try a local copy.
 
 ## Automatic APK releases
 

@@ -7,11 +7,20 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Process
 import android.provider.OpenableColumns
 import android.widget.Toast
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -21,9 +30,15 @@ internal object ApkInput {
   data class Pending(val file: File, val name: String, val token: String = "mp:" + UUID.randomUUID())
   val pending = AtomicReference<Pending?>(null)
 
-  fun displayName(context: Context, uri: Uri): String {
+  // A remote provider may ignore interruption or block even during open/query.
+  // Bound both pools so abandoned providers cannot create unbounded threads.
+  private fun pool() = ThreadPoolExecutor(0, 3, 10L, TimeUnit.SECONDS, SynchronousQueue<Runnable>())
+  private val readers = pool()
+  private val cleanup = pool()
+
+  private fun displayName(context: Context, uri: Uri, signal: CancellationSignal): String {
     val name = try {
-      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null, signal)?.use {
         val column = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
         if (column >= 0 && it.moveToFirst()) it.getString(column) else null
       }
@@ -31,30 +46,74 @@ internal object ApkInput {
     return name?.takeIf { it.isNotBlank() }?.take(255) ?: "Selected APK"
   }
 
-  fun copy(context: Context, uri: Uri, cancelled: AtomicBoolean): File {
+  // The caller owns the destination. Cancellation must release the scan worker
+  // even when the provider will not return from a blocking read.
+  fun copy(context: Context, uri: Uri, cancelled: AtomicBoolean): Pending {
     if (uri.scheme != "content") throw DexScanner.ScanStopped("invalid_apk")
-    val copy = File.createTempFile("method-trace-", ".apk", context.cacheDir)
-    var complete = false
+    val file = File.createTempFile("method-trace-", ".apk", context.cacheDir)
     try {
-      val stream = context.contentResolver.openInputStream(uri) ?: throw DexScanner.ScanStopped("apk_unreadable")
-      stream.use { input ->
-        copy.outputStream().use { out ->
-          val buffer = ByteArray(16384)
-          var total = 0L
-          while (true) {
-            if (cancelled.get()) throw DexScanner.ScanStopped("cancelled")
-            val n = input.read(buffer)
-            if (n < 0) break
-            total += n
-            if (total > DexScanner.MAX_APK) throw DexScanner.ScanStopped("apk_limit")
-            out.write(buffer, 0, n)
+      val name = file.outputStream().use { out -> readProvider(context, uri, out, cancelled) }
+      return Pending(file, name)
+    } catch (failure: Throwable) {
+      file.delete()
+      throw failure
+    }
+  }
+
+  private fun readProvider(context: Context, uri: Uri, out: OutputStream, cancelled: AtomicBoolean): String {
+    val signal = CancellationSignal()
+    val abandoned = AtomicBoolean()
+    val stream = AtomicReference<InputStream?>(null)
+    val started = System.nanoTime()
+    val task = try {
+      readers.submit<String> {
+        val name = displayName(context, uri, signal)
+        if (abandoned.get()) throw DexScanner.ScanStopped("cancelled")
+        val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r", signal)
+          ?: throw DexScanner.ScanStopped("apk_unreadable")
+        descriptor.use {
+          it.createInputStream().use { input ->
+            stream.set(input)
+            val buffer = ByteArray(16384)
+            var total = 0L
+            while (!abandoned.get()) {
+              val n = input.read(buffer)
+              if (n < 0) break
+              total += n
+              if (total > DexScanner.MAX_APK) throw DexScanner.ScanStopped("apk_limit")
+              if (!abandoned.get()) out.write(buffer, 0, n)
+            }
           }
         }
+        name
       }
-      complete = true
-      return copy
+    } catch (_: RejectedExecutionException) {
+      throw DexScanner.ScanStopped("provider_busy")
+    }
+    try {
+      while (true) {
+        if (cancelled.get()) throw DexScanner.ScanStopped("cancelled")
+        if (System.nanoTime() - started >= 90_000_000_000L) throw DexScanner.ScanStopped("copy_timeout")
+        try {
+          return task.get(100, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+          // Recheck cancellation and the deadline independently of read progress.
+        } catch (e: ExecutionException) {
+          throw e.cause ?: e
+        }
+      }
     } finally {
-      if (!complete) copy.delete()
+      abandoned.set(true)
+      if (task.cancel(true)) {
+        try {
+          cleanup.execute {
+            try { stream.get()?.close() } catch (_: Exception) { /* Best effort. */ }
+            signal.cancel()
+          }
+        } catch (_: RejectedExecutionException) {
+          // The reader still owns its descriptor and closes it on return.
+        }
+      }
     }
   }
 }
@@ -95,8 +154,7 @@ class MpFileActivity : Activity() {
       .setNegativeButton("Cancel") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
     Thread {
       try {
-        val name = ApkInput.displayName(applicationContext, uri)
-        val pending = ApkInput.Pending(ApkInput.copy(applicationContext, uri, cancelled), name)
+        val pending = ApkInput.copy(applicationContext, uri, cancelled)
         runOnUiThread {
           if (isFinishing || isDestroyed) {
             pending.file.delete()
@@ -122,7 +180,11 @@ class MpFileActivity : Activity() {
         runOnUiThread {
           if (!isFinishing && !isDestroyed) {
             progress.dismiss()
-            fail(if (e.message == "apk_limit") "This APK exceeds 200 MiB." else "Could not read the shared APK.")
+            fail(when (e.message) {
+              "apk_limit" -> "This APK exceeds 200 MiB."
+              "copy_timeout", "provider_busy" -> "The source did not respond. Try a local APK copy."
+              else -> "Could not read the shared APK."
+            })
           }
         }
       }

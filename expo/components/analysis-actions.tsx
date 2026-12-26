@@ -1,16 +1,27 @@
-import { Pressable, Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { retryLoad, continueWithoutSaving, cancelScan, inspectApk, useInspection } from '@/lib/inspection';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { router, useNavigation } from 'expo-router';
+import { retryLoad, acceptRecovery, inspectPluginFile, continueWithoutSaving, cancelScan, inspectApk, useInspection } from '@/lib/inspection';
 import { nativeInspection, nativeUnavailableReason } from '@/lib/native-inspection';
 
+export function WorkspaceLoading() {
+  return <ScrollView className="flex-1 bg-background" contentInsetAdjustmentBehavior="automatic">
+    <View className="p-margin"><AnalysisActions /></View>
+  </ScrollView>;
+}
+
 export function AnalysisActions() {
+  const navigation = useNavigation();
   const state = useInspection();
   const disabled = !nativeInspection || !state.loaded || state.root === 'checking';
   const { progress } = state;
+  if (!state.loaded && !state.storageError) return <Text className="text-foreground">Loading saved reports…</Text>;
   if (!state.loaded && state.storageError) return <View className="gap-item">
-    <Text accessibilityLiveRegion="polite" className="text-destructive">Could not load saved reports. Retry or work temporarily without replacing them.</Text>
+    <Text accessibilityLiveRegion="polite" className="text-destructive">{state.skippedReports
+      ? `Recovered ${state.reports.length} of ${state.reports.length + state.skippedReports} reports. Replacing the saved copy will discard skipped reports and their bookmarks. You can keep the original by continuing without saving.`
+      : 'Could not load saved reports. Retry or work temporarily without replacing them.'}</Text>
     <AnalysisButton label="Retry loading reports" onPress={() => { void retryLoad(); }} />
     <AnalysisButton label="Continue without saving" secondary onPress={continueWithoutSaving} />
+    {state.skippedReports > 0 ? <AnalysisButton label="Replace saved copy with recovered reports" secondary onPress={acceptRecovery} /> : null}
   </View>;
   return <View className="gap-item">
     {state.scanning ? <View accessibilityLiveRegion="polite" className="bg-muted rounded-control p-inset gap-item">
@@ -19,8 +30,10 @@ export function AnalysisActions() {
       <Text className="text-[13px] leading-[20px] text-muted-foreground">Keep Method Trace open. Only completed scans are saved.</Text>
       <AnalysisButton label="Cancel scan" onPress={cancelScan} secondary />
     </View> : <>
+      {state.retryPlugin ? <AnalysisButton label="Retry shared APK" disabled={disabled}
+        onPress={() => { if (state.retryPlugin) void inspectPluginFile(state.retryPlugin); }} /> : null}
       <AnalysisButton label="Import APK" disabled={disabled} onPress={() => {
-        void inspectApk().then(ok => { if (ok) router.navigate('/(tabs)/inspect'); });
+        void inspectApk().then(ok => { if (ok && navigation.isFocused()) router.navigate('/(tabs)/inspect'); });
       }} />
       <AnalysisButton label="Choose installed app" disabled={disabled} secondary onPress={() => router.push('/installed')} />
     </>}

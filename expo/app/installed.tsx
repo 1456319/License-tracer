@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { AnalysisActions, AnalysisButton } from '@/components/analysis-actions';
+import { router, useNavigation } from 'expo-router';
+import { AnalysisActions, AnalysisButton, WorkspaceLoading } from '@/components/analysis-actions';
 import { Icon, Separator, useContentInsets } from '@/components/inspection-ui';
 import { Input } from '@/components/ui/Input';
 import { inspectApk, useInspection } from '@/lib/inspection';
@@ -11,13 +11,14 @@ type App = { name: string; packageName: string };
 
 export default function InstalledScreen() {
   const state = useInspection();
+  const navigation = useNavigation();
   const insets = useContentInsets();
   const [apps, setApps] = useState<App[]>([]);
   const [query, setQuery] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   useEffect(() => {
-    if (!nativeInspection) return;
+    if (!nativeInspection || !state.loaded) return;
     let active = true;
     setStatus('loading');
     nativeInspection.installedApps().then(list => {
@@ -26,7 +27,8 @@ export default function InstalledScreen() {
       setStatus('ready');
     }).catch(() => { if (active) setStatus('failed'); });
     return () => { active = false; };
-  }, [attempt]);
+  }, [attempt, state.loaded]);
+  if (!state.loaded) return <WorkspaceLoading />;
   const term = query.trim().toLowerCase();
   const filtered = apps.filter(app => `${app.name} ${app.packageName}`.toLowerCase().includes(term));
   const disabled = !state.loaded || state.scanning || state.root === 'checking';
@@ -47,7 +49,7 @@ export default function InstalledScreen() {
         ListEmptyComponent={<Text className="py-margin text-muted-foreground">{apps.length ? 'No apps match your search.' : 'No other launcher apps are visible.'}</Text>}
         renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityLabel={`Inspect ${item.name}, ${item.packageName}`}
           disabled={disabled} className="flex-row items-center gap-item py-inset active:opacity-70"
-          onPress={() => { void inspectApk(item.packageName).then(ok => { if (ok) router.navigate('/(tabs)/inspect'); }); }}>
+          onPress={() => { void inspectApk(item.packageName).then(ok => { if (ok && navigation.isFocused()) router.navigate('/(tabs)/inspect'); }); }}>
           <View className="flex-1 gap-inline">
             <Text className="text-foreground font-semibold">{item.name}</Text>
             <Text className="text-[12px] text-muted-foreground font-mono">{item.packageName}</Text>
