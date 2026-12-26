@@ -1,3 +1,4 @@
+import { WorkspaceLoading } from '@/components/analysis-actions';
 import { useState } from 'react';
 import { ScrollView, Text, View, Pressable } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -19,7 +20,7 @@ export default function MethodScreen() {
   const [view, setView] = useState('source');
   const packages = visiblePackages(state);
   const method = packages.flatMap(app => selectFindings(app.id)).find(f => f.id === id);
-  if (!state.loaded) return null;
+  if (!state.loaded) return <WorkspaceLoading />;
   if (!method) return <EmptyState title="Method not found" action={{ label: 'Go to findings', onPress: () => router.replace('/(tabs)/findings') }} />;
   const saved = state.saved.includes(method.id);
   const app = packages.find(p => p.id === method.appId)!;

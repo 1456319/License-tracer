@@ -13,6 +13,8 @@ type State = {
   samplesVisible: boolean;
   loaded: boolean;
   storageError: boolean;
+  skippedReports: number;
+  retryPlugin: string | null;
   temporary: boolean;
   reports: ScanReport[];
   scanning: boolean;
@@ -39,12 +41,13 @@ export function createInspectionStore(
 ) {
   let state: State = {
     selectedAppId: examples[0].id, saved: [], samplesVisible: false, loaded: false, temporary: false,
-    storageError: false, reports: [], scanning: false, progress: null, scanError: null, root: 'unchecked',
+    storageError: false, skippedReports: 0, retryPlugin: null, reports: [], scanning: false, progress: null, scanError: null, root: 'unchecked',
   };
   const listeners = new Set<() => void>();
   let loading: Promise<void> | undefined;
   let queue = Promise.resolve();
   let cancelled = false;
+  let cancelPicker: (() => void) | undefined;
 
   function publish(next: Partial<State>) {
     state = { ...state, ...next };
@@ -53,39 +56,45 @@ export function createInspectionStore(
 
   function load() {
     loading ??= Promise.resolve().then(() => storage.getItem(key)).then(raw => {
-      if (raw === null) return;
-      const data = JSON.parse(raw);
+      const data = raw === null ? { samplesVisible: false } : JSON.parse(raw);
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('invalid_workspace');
+      if ('reports' in data && !Array.isArray(data.reports)) throw new Error('invalid_workspace');
+      const stored: unknown[] = data.reports ?? [];
       let reports: ScanReport[] = [];
       // Restore in newest-first order, skipping damaged and duplicate entries individually.
-      for (const report of Array.isArray(data.reports) ? data.reports : []) {
+      for (const report of stored) {
         if (isScanReport(report) && !reports.some(r => r.app.id === report.app.id)) reports.push(report);
         if (reports.length === 3) break;
       }
       if (reports.length) reports = retainReports(reports.slice(1), reports[0]);
       const samplesVisible = data.samplesVisible !== false;
       const apps = visiblePackages({ ...state, reports, samplesVisible });
+      const skippedReports = stored.length - reports.length;
       publish({
+        skippedReports, loaded: skippedReports === 0, storageError: skippedReports > 0,
         reports, samplesVisible, saved: retainedBookmarks(data.saved, reports),
         selectedAppId: apps.find(p => p.id === data.selectedAppId)?.id ?? apps[0]?.id ?? examples[0].id,
       });
-    }).then(
-      () => publish({ loaded: true, storageError: false }),
-      () => publish({ storageError: true }),
-    );
+    }).catch(() => publish({ storageError: true }));
     return loading;
   }
 
   // A failed read is not an empty workspace. Never overwrite a copy we couldn't load.
   function retryLoad() {
     if (state.loaded || !state.storageError) return loading;
-    publish({ storageError: false });
+    publish({ storageError: false, skippedReports: 0 });
     loading = undefined;
     return load();
   }
 
   function continueWithoutSaving() {
     if (!state.loaded && state.storageError) publish({ loaded: true, temporary: true });
+  }
+
+  function acceptRecovery() {
+    if (!state.loaded && state.storageError && state.skippedReports > 0) {
+      update({ loaded: true, storageError: false, skippedReports: 0 });
+    }
   }
 
   function update(next: Partial<State>) {
@@ -128,6 +137,7 @@ export function createInspectionStore(
     if (!state.scanning || cancelled) return;
     // A native promise may resolve after Cancel, including while the system picker is open.
     cancelled = true;
+    cancelPicker?.();
     publish({ progress: { stage: 'Cancelling scan…', current: 0, total: 0 } });
     try { engine?.cancel(); } catch { /* Discard any eventual result below. */ }
   }
@@ -155,7 +165,11 @@ export function createInspectionStore(
       subscription = engine.addListener('onProgress', progress => {
         if (listening && !cancelled && state.scanning) publish({ progress });
       });
-      const source = packageName ?? pluginFile ?? await engine.pickApk();
+      // A dismissed or unresponsive system picker may never deliver a result.
+      const source = packageName ?? pluginFile ?? await Promise.race([
+        engine.pickApk(), new Promise<null>(resolve => { cancelPicker = () => resolve(null); }),
+      ]);
+      cancelPicker = undefined;
       if (!source || cancelled) return false;
       const report: unknown = await engine.analyze(source, installed);
       if (cancelled) return false;
@@ -170,15 +184,23 @@ export function createInspectionStore(
       return false;
     } finally {
       listening = false;
+      cancelPicker = undefined;
       try { subscription?.remove(); } catch { /* The native module may have been torn down. */ }
-      publish({ scanning: false, progress: null, ...(cancelled ? { scanError: errorMessage(new Error('cancelled')) } : {}) });
+      // The receiver consumes its token only when native analysis takes ownership.
+      // Keep a failed handoff retryable without looping on each render.
+      let retryPlugin = state.retryPlugin;
+      if (pluginFile) {
+        try { retryPlugin = engine.pendingPluginFile?.() === pluginFile ? pluginFile : null; }
+        catch { retryPlugin = null; }
+      }
+      publish({ scanning: false, progress: null, retryPlugin, ...(cancelled ? { scanError: errorMessage(new Error('cancelled')) } : {}) });
     }
   }
 
   return {
     getState: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    load, retryLoad, continueWithoutSaving, choosePackage, saveFinding, setSamplesVisible, checkRoot, cancelScan, inspectApk, inspectPluginFile,
+    load, retryLoad, continueWithoutSaving, acceptRecovery, choosePackage, saveFinding, setSamplesVisible, checkRoot, cancelScan, inspectApk, inspectPluginFile,
     flush: () => queue,
   };
 }

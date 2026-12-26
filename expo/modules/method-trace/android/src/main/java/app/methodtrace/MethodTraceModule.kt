@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -18,7 +20,10 @@ class MethodTraceModule : Module() {
   private val worker = Executors.newSingleThreadExecutor()
   private val busy = AtomicBoolean(false)
   private val cancelled = AtomicBoolean(false)
-  private var picker: Promise? = null
+  private data class Picker(val request: Int, val promise: Promise)
+  private val main = Handler(Looper.getMainLooper())
+  private var nextRequest = 26104
+  private var picker: Picker? = null
   @Volatile private var rootProcess: Process? = null
   private val context get() = requireNotNull(appContext.reactContext)
 
@@ -28,21 +33,33 @@ class MethodTraceModule : Module() {
 
     Function("device") { mapOf("model" to Build.MODEL, "manufacturer" to Build.MANUFACTURER, "apiLevel" to Build.VERSION.SDK_INT) }
     Function("pendingPluginFile") { ApkInput.pending.get()?.token }
-    Function("cancel") { cancelled.set(true) }
+    Function("cancel") {
+      cancelled.set(true)
+      main.post {
+        val current = picker ?: return@post
+        picker = null
+        current.promise.resolve(null)
+        try { appContext.currentActivity?.finishActivity(current.request) } catch (_: RuntimeException) { }
+      }
+      Unit
+    }
 
     AsyncFunction("pickApk") { promise: Promise ->
       val activity = appContext.currentActivity
       if (picker != null || busy.get()) promise.reject("busy", "An operation is already in progress.", null)
       else if (activity == null) promise.reject("no_activity", "Open the app and try again.", null)
       else {
-        picker = promise
+        // Late results from a cancelled picker must not settle the next request.
+        val request = nextRequest
+        nextRequest = if (request == 32767) 26104 else request + 1
+        picker = Picker(request, promise)
         try {
           activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
             putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/vnd.android.package-archive", "application/octet-stream", "application/zip"))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          }, 26104)
+          }, request)
         } catch (_: Exception) {
           picker = null
           promise.reject("picker_failed", "The Android file chooser could not open.", null)
@@ -51,12 +68,13 @@ class MethodTraceModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     OnActivityResult { _, result ->
-      if (result.requestCode == 26104) {
-        val promise = picker
+      val current = picker
+      if (current != null && result.requestCode == current.request) {
+        val promise = current.promise
         picker = null
         val uri = result.data?.data
-        if (result.resultCode != Activity.RESULT_OK || uri == null) promise?.resolve(null)
-        else promise?.resolve(uri.toString())
+        if (result.resultCode != Activity.RESULT_OK || uri == null) promise.resolve(null)
+        else promise.resolve(uri.toString())
       }
     }
 
@@ -123,9 +141,10 @@ class MethodTraceModule : Module() {
               } else {
                 val uri = Uri.parse(source)
                 sendEvent("onProgress", mapOf("stage" to "Reading selected APK", "current" to 0, "total" to 0))
-                copy = ApkInput.copy(context, uri, cancelled)
+                val staged = ApkInput.copy(context, uri, cancelled)
+                copy = staged.file
                 temporary = copy
-                filename = ApkInput.displayName(context, uri)
+                filename = staged.name
               }
               @Suppress("DEPRECATION") val info = pm.getPackageArchiveInfo(copy.path, 0)
                 ?: throw DexScanner.ScanStopped("invalid_apk")
@@ -172,7 +191,7 @@ class MethodTraceModule : Module() {
 
     OnDestroy {
       cancelled.set(true)
-      picker?.reject("cancelled", "The app was closed.", null)
+      picker?.promise?.reject("cancelled", "The app was closed.", null)
       picker = null
       rootProcess?.destroyForcibly()
       worker.shutdownNow()

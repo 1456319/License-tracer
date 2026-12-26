@@ -29,6 +29,8 @@ const messages: Record<string, string> = {
   dex_limit: 'This package exceeds the DEX size or entry limit. No partial report was saved.',
   instruction_limit: 'This package exceeds the instruction limit. No partial report was saved.',
   finding_limit: 'More than 1,000 API-reference findings were found. No partial report was saved.',
+  copy_timeout: 'The file provider did not finish within 90 seconds. Try a local APK copy.',
+  provider_busy: 'Previous file providers are still busy. Try again shortly.',
   time_limit: 'The scan reached its 90-second analysis limit. No partial report was saved.',
   no_dex: 'No supported classes.dex files were found. This may be a resource-only split APK.',
   apk_unreadable: 'Android could not read this APK. Import an APK copy you are authorized to inspect instead.',

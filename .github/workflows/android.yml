@@ -39,6 +39,7 @@ jobs:
           bun install --frozen-lockfile
           bun run test
           bun run typecheck
+          python3 tests/android/test_checks.py
       - name: Generate Android app and check module discovery
         run: |
           bunx expo prebuild --platform android --no-install

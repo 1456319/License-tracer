@@ -71,6 +71,13 @@ public final class DexScanner {
     List<DexBackedDexFile> dexes = new ArrayList<>();
     List<String> entries = new ArrayList<>();
     Map<String, String> supers = new HashMap<>();
+    // Framework parents are absent from the app's DEX files. Follow their
+    // public Activity ancestry without loading code from the inspected APK.
+    for (String parent : Arrays.asList("app/ListActivity", "app/ExpandableListActivity",
+        "app/ActivityGroup", "app/TabActivity", "app/LauncherActivity", "app/NativeActivity",
+        "app/AliasActivity", "preference/PreferenceActivity")) {
+      supers.put("Landroid/" + parent + ";", "Landroid/app/Activity;");
+    }
     int archiveIndex = 0;
     for (File apk : apks) {
       guard(cancelled, started);

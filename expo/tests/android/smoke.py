@@ -9,22 +9,30 @@ import xml.etree.ElementTree as ET
 package = json.load(open("app.json"))["expo"]["android"]["package"]
 
 
-def adb(*args):
-    return subprocess.check_output(["adb", *args], timeout=60, text=True).strip()
+def adb(*args, timeout=60):
+    return subprocess.check_output(["adb", *args], timeout=timeout, text=True).strip()
 
 
-def nodes():
-    try:
-        adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
-        return list(ET.fromstring(adb("exec-out", "cat", "/sdcard/window.xml")).iter("node"))
-    except (ET.ParseError, subprocess.CalledProcessError):
-        return []
+def nodes(deadline):
+    def remaining():
+        return max(0.01, min(7, deadline - time.monotonic()))
+
+    adb("shell", "uiautomator", "dump", "/sdcard/window.xml", timeout=remaining())
+    xml = adb("exec-out", "cat", "/sdcard/window.xml", timeout=remaining())
+    return list(ET.fromstring(xml).iter("node"))
 
 
 def find(label, tap=False, timeout=40):
     deadline = time.monotonic() + timeout
+    last_screen, last_error = [], None
     while time.monotonic() < deadline:
-        screen = nodes()
+        try:
+            screen = nodes(deadline)
+            if screen:
+                last_screen = screen
+        except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            last_error = str(error)
+            screen = []
         for n in screen:
             values = [n.get("text", ""), n.get("content-desc", "")]
             if not any(label.casefold() in v.casefold() for v in values):
@@ -34,8 +42,8 @@ def find(label, tap=False, timeout=40):
                 x, y, right, bottom = map(int, re.findall(r"\d+", n.get("bounds")))
                 adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
             return
-        time.sleep(0.5)
-    raise AssertionError((label, [(n.get("text"), n.get("content-desc")) for n in screen][:60]))
+        time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+    raise AssertionError((label, last_error, [(n.get("text"), n.get("content-desc")) for n in last_screen][:60]))
 
 
 def launch():
@@ -56,15 +64,21 @@ def import_file(source, name):
         find(name, tap=True)
 
 
-def send_plugin():
+def send_plugin(stall=False):
     # The sender launches once in onCreate. A normal 'am start' can just bring
     # its previous task forward to deliver the pending activity result. Give the
     # sender a fresh task each time (NEW_TASK | MULTIPLE_TASK), never restart the
     # receiving Method Trace process to make the second request succeed.
     print(adb("shell", "am", "start", "-W", "-f", "0x18000000", "-n",
-              "app.methodtrace.fixture/.PluginSender", "--es", "target", package), flush=True)
+              "app.methodtrace.fixture/.PluginSender", "--es", "target", package,
+              "--ez", "stall", str(stall).lower()), flush=True)
     find("Inspect shared APK?")
     find("Scan APK", tap=True)
+    if stall:
+        find("Reading shared APK")
+        find("Cancel", tap=True)
+        find("Saved (1)", timeout=15)
+        return
     find("APK REPORT")
     find("app.methodtrace.fixture")
     find("Explore APK findings", tap=True)
@@ -127,14 +141,27 @@ def test():
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("Saved (1)")
     before = adb("shell", "pidof", package)
+    send_plugin(stall=True)
     send_plugin()
+    print("Cancelled a stalled provider and imported a fresh file", flush=True)
     assert before and adb("shell", "pidof", package) == before, "Method Trace restarted during handoff"
     print("MP file-menu contract → cold and warm scans passed", flush=True)
 
 
-try:
-    test()
-except Exception:
-    print(adb("logcat", "-d", "-t", "800", "ActivityTaskManager:I", "ActivityManager:I", "*:S")[-6000:])
-    print(adb("logcat", "-d", "-t", "500", "AndroidRuntime:E", "ReactNativeJS:V", "*:S")[-4000:])
-    raise
+def main():
+    try:
+        test()
+    except Exception:
+        for lines, filters, limit in [
+            ("800", ("ActivityTaskManager:I", "ActivityManager:I"), 6000),
+            ("500", ("AndroidRuntime:E", "ReactNativeJS:V"), 4000),
+        ]:
+            try:
+                print(adb("logcat", "-d", "-t", lines, *filters, "*:S", timeout=5)[-limit:])
+            except (subprocess.SubprocessError, OSError) as error:
+                print("Log collection failed", error)
+        raise
+
+
+if __name__ == "__main__":
+    main()

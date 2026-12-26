@@ -26,7 +26,7 @@ cat > AndroidManifest.xml <<'XML'
 XML
 cat > Fixture.java <<'JAVA'
 package app.methodtrace.fixture;
-public final class Fixture extends android.app.Activity {
+public final class Fixture extends android.app.ListActivity {
   public void onDone() { closeFixture(); }
   public void closeFixture() { finish(); }
 }
