@@ -6,6 +6,7 @@ export type ScanProgress = { stage: string; current: number; total: number };
 export type RootResult = 'granted' | 'denied' | 'timeout' | 'unavailable';
 export type InspectionModule = InstanceType<typeof NativeModule<{ onProgress: (progress: ScanProgress) => void }>> & {
   device(): { model: string; manufacturer: string; apiLevel: number };
+  pendingPluginFile?(): string | null;
   pickApk(): Promise<string | null>;
   installedApps(): Promise<{ name: string; packageName: string }[]>;
   analyze(source: string, installed: boolean): Promise<ScanReport>;

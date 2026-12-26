@@ -35,6 +35,11 @@ if __name__ == '__main__':
     else:
         with zipfile.ZipFile(path) as apk:
             config, bundle = inspect(apk)
+            manifest = apk.read('AndroidManifest.xml')
+            for marker in ('app.methodtrace.MpFileActivity', 'methodtrace.inspect',
+                           'io.github.abdurazaaqmohammed.MPManager.action.FILE_MENU'):
+                assert marker.encode('utf-16le') in manifest or marker.encode() in manifest, marker
+            assert b'pendingPluginFile' in bundle, 'Missing MP Manager handoff'
         root = Path(__file__).resolve().parents[2]
         expected = json.loads((root / 'app.json').read_text())['expo']
         version = json.loads((root / 'package.json').read_text())['version']
