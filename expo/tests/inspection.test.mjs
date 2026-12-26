@@ -176,10 +176,19 @@ test('rehydration drops malformed rows, duplicates and stale selections', async 
   assert.deepEqual(store.getState().saved, ['apk-1-0']);
 });
 
-test('read or write errors are visible and do not break later saves', async () => {
-  const { store, storage } = setup({}, 'bad json');
+test('damaged JSON stays untouched even after a temporary scan', async () => {
+  const { store, persisted } = setup({}, 'bad json');
   await store.load();
   assert.ok(store.getState().storageError);
+  store.continueWithoutSaving();
+  assert.ok(await store.inspectApk());
+  await store.flush();
+  assert.equal(persisted(), 'bad json');
+});
+
+test('write errors are visible and do not break later saves', async () => {
+  const { store, storage } = setup();
+  await store.load();
   const write = storage.setItem;
   storage.setItem = async () => { throw Error('disk full'); };
   await store.inspectApk();
@@ -344,4 +353,68 @@ test('reports with instruction rows and source URIs validate; malformed ones do 
     Object.assign(r.findings[0], change);
     assert.equal(isScanReport(r), false);
   }
+});
+
+test('a fresh workspace starts with scan actions, examples remain opt-in across restart', async () => {
+  const { store, persisted } = setup();
+  await store.load();
+  assert.deepEqual(visiblePackages(store.getState()), []);
+  store.setSamplesVisible(true);
+  store.choosePackage('tempo');
+  await store.flush();
+  const restored = setup({}, persisted()).store;
+  await restored.load();
+  assert.equal(restored.getState().selectedAppId, 'tempo');
+  assert.equal(restored.getState().samplesVisible, true);
+});
+
+test('a transient startup read failure cannot overwrite reports before retry', async () => {
+  const data = JSON.stringify({ reports: [report()], saved: ['apk-1-0'], samplesVisible: false });
+  const { store, storage, persisted } = setup({}, data);
+  const read = storage.getItem;
+  storage.getItem = async () => { throw Error('locked'); };
+  await store.load();
+  store.setSamplesVisible(true);
+  await store.flush();
+  assert.equal(persisted(), data);
+  assert.equal(store.getState().loaded, false);
+  assert.equal(store.getState().storageError, true);
+  storage.getItem = read;
+  await store.retryLoad();
+  assert.equal(store.getState().loaded, true);
+  assert.equal(store.getState().storageError, false);
+  assert.equal(store.getState().selectedAppId, 'apk-1');
+  assert.deepEqual(store.getState().saved, ['apk-1-0']);
+});
+
+test('temporary scans after an unreadable workspace never replace the stored copy', async () => {
+  const data = JSON.stringify({ reports: [report('apk-old')] });
+  const { store, storage, persisted } = setup({}, data);
+  storage.getItem = async () => { throw Error('locked'); };
+  await store.load();
+  store.continueWithoutSaving();
+  assert.ok(await store.inspectApk());
+  store.saveFinding('apk-1-0');
+  assert.deepEqual(store.getState().saved, ['apk-1-0']);
+  await store.flush();
+  assert.equal(persisted(), data);
+  assert.equal(store.getState().temporary, true);
+});
+
+test('a stale progress callback cannot replace the progress of a new scan', async () => {
+  const listeners = [];
+  const { store, engine } = setup({ addListener(_, fn) {
+    listeners.push(fn);
+    return { remove() { throw Error('already detached'); } };
+  } });
+  await store.load();
+  await store.inspectApk();
+  const deferred = Promise.withResolvers();
+  engine.analyze = () => deferred.promise;
+  const next = store.inspectApk('app.methodtrace.fixture');
+  listeners[1]({ stage: 'Current', current: 1, total: 2 });
+  listeners[0]({ stage: 'Stale', current: 2, total: 2 });
+  deferred.resolve(report('apk-2', true));
+  assert.equal(store.getState().progress.stage, 'Current');
+  assert.equal(await next, true);
 });

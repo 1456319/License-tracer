@@ -13,7 +13,10 @@ export default function InspectScreen() {
   const intent = useRef(0);
   const c = useThemeColors();
   const app = visiblePackages(state).find(p => p.id === state.selectedAppId);
-  if (!app || !state.loaded) return <Page><View className="px-margin mb-group"><AnalysisActions /></View>{state.loaded ? <EmptyWorkspace onRestore={() => setSamplesVisible(true)} /> : null}</Page>;
+  if (!app || !state.loaded) return <><ScreenActions /><Page testID="inspect-screen">
+    <View className="px-margin mb-group"><AnalysisActions /></View>
+    {state.loaded && !state.scanning ? <EmptyWorkspace onRestore={() => setSamplesVisible(true)} /> : null}
+  </Page></>;
   const matches = selectFindings(app.id);
   const report = currentReport();
   const licenses = matches.filter(f => f.category === 'Licensing').length;
@@ -22,7 +25,7 @@ export default function InspectScreen() {
   return <><ScreenActions /><Page testID="inspect-screen">
     <View className="px-margin mb-group"><AnalysisActions /></View>
       <View className="px-margin">
-        <View className="flex-row items-center gap-stack mb-inset"><View className="w-[6px] h-[6px] rounded-full bg-primary" /><Text className="flex-1 text-[13px] text-muted-foreground">Read-only workspace</Text><Text className="text-[11px] text-primary font-semibold bg-secondary px-stack py-inline rounded-control">{report ? 'APK REPORT' : 'DEMO'}</Text></View>
+        <View className="flex-row items-center gap-stack mb-inset"><View className="w-[6px] h-[6px] rounded-full bg-primary" /><Text className="flex-1 text-[13px] text-muted-foreground">Inspection workspace</Text><Text className="text-[11px] text-primary font-semibold bg-secondary px-stack py-inline rounded-control">{report ? 'APK REPORT' : 'DEMO'}</Text></View>
         <Pressable accessibilityRole="button" accessibilityLabel={`Change package, ${app.name}`} onPress={() => router.navigate('/(tabs)/library')} className="active:opacity-70"><PackageIdentity app={app} trailing /></Pressable>
         <View className="flex-row items-center gap-item mt-inset mb-margin"><Text className="text-[12px] text-muted-foreground">Version {app.version}</Text><Text className="text-[12px] text-muted-foreground flex-1">{app.size}</Text><Text className="text-[12px] text-muted-foreground">{report ? 'Static inspection' : 'Example APK'}</Text></View>
       </View>
@@ -42,7 +45,6 @@ export default function InspectScreen() {
         <View className="flex-row items-center gap-stack mb-stack"><Text className="text-[12px] text-muted-foreground flex-1">Direct references</Text><CategoryBadge category={`${matches.length} findings`} /></View>
         {matches.slice(0, 2).map((finding, i) => <View key={finding.id}>{i > 0 ? <Separator /> : null}<FindingRow finding={finding} saved={state.saved.includes(finding.id)} /></View>)}
       </View>
-      <View className="mx-margin mt-group rounded-card bg-muted p-inset gap-item"><View className="flex-row items-center gap-stack"><Icon name="shield" size={19} color={c.mutedForeground} /><Text className="text-[15px] text-foreground font-medium flex-1">Observe. Don’t modify.</Text></View><Text className="text-[13px] leading-[20px] text-muted-foreground">Evidence only. No patching, license bypass, or changes to the APK.</Text></View>
       <View className="px-margin mt-group"><GlassButton label="Android connection details" onPress={() => router.push('/connection')} fullWidth /></View>
   </Page></>;
 }

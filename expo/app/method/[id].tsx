@@ -39,6 +39,10 @@ export default function MethodScreen() {
   function toggle() {
     if (!state.loaded) return;
     saveFinding(id);
+    if (state.temporary) {
+      toast.show({ message: saved ? 'Removed from temporary bookmarks' : 'Bookmarked for this session only', symbol: 'bookmark' });
+      return;
+    }
     toast.show({ message: saved ? 'Method removed from saved' : 'Added to saved methods', symbol: saved ? 'bookmark' : 'bookmark.fill' });
   }
   function addEdit(row: InstructionRow, op: PatchOp, value?: string) {
@@ -149,7 +153,7 @@ export default function MethodScreen() {
         </View> : null}
       </View> : null}
       <View className="mt-group"><SectionTitle title="Why this was flagged" /><View className="flex-row gap-item"><Icon name="checkmark.circle" size={19} color={c.primary} /><Text className="flex-1 text-[15px] leading-[22px] text-foreground">{method.evidence}</Text></View></View>
-      {state.storageError ? <Text className="mt-item text-destructive">Could not save changes locally.</Text> : null}
+      {state.storageError ? <Text className="mt-item text-destructive">{state.temporary ? 'Temporary workspace. Bookmarks last only for this session.' : 'Could not save changes locally.'}</Text> : null}
       <View className="mt-group"><SampleNotice appId={method.appId} /></View>
       <Pressable disabled={!state.loaded} accessibilityRole="button" onPress={toggle} className="mt-group min-h-[52px] rounded-control bg-primary flex-row items-center justify-center px-inset gap-item active:opacity-70"><Icon name={saved ? 'bookmark.fill' : 'bookmark'} color={c.primaryForeground} size={20} /><Text className="text-[15px] font-semibold text-primary-foreground">{saved ? 'Remove from saved' : 'Save method'}</Text></Pressable>
     </ScrollView>

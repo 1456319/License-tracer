@@ -21,6 +21,7 @@ type State = {
   samplesVisible: boolean;
   loaded: boolean;
   storageError: boolean;
+  temporary: boolean;
   reports: ScanReport[];
   scanning: boolean;
   progress: ScanProgress | null;
@@ -77,7 +78,7 @@ export function createInspectionStore(
   errorMessage: (error: unknown) => string,
 ) {
   let state: State = {
-    selectedAppId: examples[0].id, saved: [], samplesVisible: true, loaded: false,
+    selectedAppId: examples[0].id, saved: [], samplesVisible: false, loaded: false, temporary: false,
     storageError: false, reports: [], scanning: false, progress: null, scanError: null,
     patching: false, patchProgress: null, patchError: null, patches: [], root: 'unchecked',
   };
@@ -92,9 +93,10 @@ export function createInspectionStore(
   }
 
   function load() {
-    loading ??= storage.getItem(key).then(raw => {
-      if (!raw) return;
+    loading ??= Promise.resolve().then(() => storage.getItem(key)).then(raw => {
+      if (raw === null) return;
       const data = JSON.parse(raw);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('invalid_workspace');
       let reports: ScanReport[] = [];
       // Restore in newest-first order, skipping damaged and duplicate entries individually.
       for (const report of Array.isArray(data.reports) ? data.reports : []) {
@@ -109,12 +111,28 @@ export function createInspectionStore(
         reports, samplesVisible, patches, saved: retainedBookmarks(data.saved, reports),
         selectedAppId: apps.find(p => p.id === data.selectedAppId)?.id ?? apps[0]?.id ?? examples[0].id,
       });
-    }).catch(() => publish({ storageError: true })).finally(() => publish({ loaded: true }));
+    }).then(
+      () => publish({ loaded: true, storageError: false }),
+      () => publish({ storageError: true }),
+    );
     return loading;
+  }
+
+  // A failed read is not an empty workspace. Never overwrite a copy we couldn't load.
+  function retryLoad() {
+    if (state.loaded || !state.storageError) return loading;
+    publish({ storageError: false });
+    loading = undefined;
+    return load();
+  }
+
+  function continueWithoutSaving() {
+    if (!state.loaded && state.storageError) publish({ loaded: true, temporary: true });
   }
 
   function update(next: Partial<State>) {
     publish(next);
+    if (state.temporary) return;
     const { selectedAppId, saved, samplesVisible, reports, patches } = state;
     const serialized = JSON.stringify({ selectedAppId, saved, samplesVisible, reports, patches });
     queue = queue.then(() => storage.setItem(key, serialized))
@@ -211,10 +229,11 @@ export function createInspectionStore(
     publish({ scanning: true, scanError: null, progress: {
       stage: installed ? 'Reading installed APKs' : 'Choose an APK in the file chooser', current: 0, total: 0,
     } });
+    let listening = true;
     let subscription: { remove(): void } | undefined;
     try {
       subscription = engine.addListener('onProgress', progress => {
-        if (!cancelled && state.scanning) publish({ progress });
+        if (listening && !cancelled && state.scanning) publish({ progress });
       });
       const source = packageName ?? await engine.pickApk();
       if (!source || cancelled) return false;
@@ -230,6 +249,7 @@ export function createInspectionStore(
       if (!cancelled) publish({ scanError: errorMessage(error) });
       return false;
     } finally {
+      listening = false;
       try { subscription?.remove(); } catch { /* The native module may have been torn down. */ }
       publish({ scanning: false, progress: null, ...(cancelled ? { scanError: errorMessage(new Error('cancelled')) } : {}) });
     }
@@ -238,7 +258,8 @@ export function createInspectionStore(
   return {
     getState: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    load, choosePackage, saveFinding, setSamplesVisible, checkRoot, cancelScan, cancelPatch, inspectApk, applyPatch,
+    load, retryLoad, continueWithoutSaving, choosePackage, saveFinding, setSamplesVisible, checkRoot,
+    cancelScan, cancelPatch, inspectApk, applyPatch,
     flush: () => queue,
   };
 }

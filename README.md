@@ -1,6 +1,6 @@
 # Method Trace for Android
 
-Method Trace reads APKs and lists direct DEX references to selected Android billing, licensing, activity-close and process-exit APIs. Use it on software you own or have permission to inspect. Scans run locally, never use root, and every finding is backed by a DEX code-unit offset. On top of that read-only index, **Method Trace can now actually change the values it finds**: from a finding's DEX evidence you can re-value a constant (including const-string text), remove an API call, or invert a conditional comparison — then build a patched APK that is signed with the built-in test key and re-verified by a fresh scan before it is reported. There is still no runtime tracing or execution of inspected code.
+Method Trace inspects local Android packages for direct DEX references to selected billing, licensing, activity-close and process-exit APIs. Use it on apps you own or have permission to inspect. Reports show where a reference occurs and which methods directly call the containing method; static references alone cannot establish why an app exited or whether a licensing decision succeeded. On top of that read-only index, **Method Trace can actually change the values it finds**: from a finding's DEX evidence you can re-value a constant (including const-string text), remove an API call, or invert a conditional comparison — then build a patched APK that is signed with the built-in test key and re-verified by a fresh scan before it is reported. There is still no runtime tracing or execution of inspected code.
 
 ## Try the preview
 
@@ -12,6 +12,7 @@ Method Trace reads APKs and lists direct DEX references to selected Android bill
 6. Switch reports in **Library**. **Settings** lets you hide examples and check Android engine availability. A separate, optional root diagnostic runs only on explicit request. Neither scan path uses root.
 
 **Version 1.1.0 (5)** is a standalone test build. The original ZIP at the repository root is historical. Expo Go and web previews cannot load this custom Android engine.
+New installations start with no APK selected. To try sample data, tap **Open sample workspace**. If saved reports cannot be loaded, tap **Retry loading reports** or **Continue without saving**. Temporary scans and bookmarks disappear when the app closes. Reopen the app to load the original workspace.
 
 ## Build and verify
 

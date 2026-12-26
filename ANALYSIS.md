@@ -20,6 +20,17 @@ Run `python3 expo/tests/android/verify-apk.py License-Logic-Tracer-7b3abb3.zip` 
 | Medium | Previously there was no repeatable Android build in GitHub. | [Android CI](.github/workflows/android.yml) installs locked dependencies, runs tests and both type checks, verifies Expo module registration, runs the patch engine unit tests, builds a separate preview, checks packaged content and tests a generated APK on an emulator. |
 | High | Findings were read-only: the preview had no way to change a value it found. | [DexPatcher](expo/modules/method-trace/android/src/main/java/app/methodtrace/DexPatcher.java) applies three size-preserving edit kinds — re-value a constant (numeric or const-string text), replace an invoke with nops, invert a conditional comparison — at the exact offsets the scanner reports. The DEX is rewritten by dexlib2 (checksums, maps and string indices recomputed), the APK is re-zipped without old signatures and with `resources.arsc` kept STORED and 4-byte aligned, signed with a bundled test key via `apksig`, and re-verified by a fresh read-only scan whose report is stored as "… (patched)". The JVM suite builds DEX files in memory and asserts values, offsets, checksums, alignment and a signed artifact verified by `apksig`'s verifier; the emulator test plans a constant edit on the fixture and confirms the re-scan shows the new value. |
 
+## Follow-up audit for 1.0.2 (4)
+
+At `e578536` both Android entry points already called the same scanner. The README described value editing and exit prevention, but the [module](expo/modules/method-trace/android/src/main/java/app/methodtrace/MethodTraceModule.kt) exports document selection, app listing, analysis, cancellation, device information and a root diagnostic. The UI renders static reports.
+
+- **Saved reports could be lost.** Simulate a rejected storage read with a previously saved report, then toggle examples. The old store wrote an empty report list over the original. [Startup recovery](expo/lib/inspection-store.ts) now blocks writes until a successful read. An explicit temporary session allows scanning without writing to storage.
+- **Scan progress could be stale.** If listener removal failed, an old callback could update the next scan. A per-scan guard now ignores completed subscriptions.
+- **First launch showed invented findings.** The workspace now starts with the scan buttons and no selected APK. Existing example preferences are restored.
+- **File metadata could abort import.** Source inspection found that querying a display name could throw even after Android copied and parsed the file. The import now falls back to a generic name when this optional field is unavailable. A provider that refuses metadata still needs a device check.
+
+Run `cd expo && node --test tests/*.test.mjs` to reproduce the controller checks. The [Android smoke test](expo/tests/android/smoke.py) also checks first launch and recovery from an invalid document before importing a valid APK. The tests use generated fixtures and require no root access.
+
 ## Limits to keep in view
 
 - The [scanner](expo/modules/method-trace/android/src/main/java/app/methodtrace/DexScanner.java) counts matching instructions, not unique methods. Calls to billing APIs can be routine purchases. Closing an activity can be normal navigation. Missing matches cannot rule out licensing or exit logic.

@@ -22,7 +22,7 @@ const atlas: Finding[] = [
     source: ['PlanState evaluatePlan(Account account) {', '    if (account.plan().isExpired()) {', '        return PlanState.EXPIRED;', '    }', '    return PlanState.ACTIVE;', '}'],
     callers: [{ method: 'onCreate()', owner: 'MainActivity', note: 'Opens the application' }, { method: 'loadAccount()', owner: 'AccountRepository', note: 'Loads example account state' }, { method: 'evaluatePlan()', owner: 'EntitlementGate', note: 'Returns a UI plan state' }] },
   { id: 'atlas-expiry', appId: 'atlas', category: 'Licensing', method: 'showExpiredPlan()', owner: 'PlanActivity', signature: 'void showExpiredPlan(PlanState state)', file: 'dev/example/atlas/PlanActivity.java', line: 63,
-    explanation: 'Displays an expired-plan message based on an existing entitlement state. It does not validate or alter a license.', evidence: 'PlanState.EXPIRED selects the expired-plan view.',
+    explanation: 'Displays an expired-plan message based on an existing entitlement state.', evidence: 'PlanState.EXPIRED selects the expired-plan view.',
     source: ['void showExpiredPlan(PlanState state) {', '    if (state == PlanState.EXPIRED) {', '        showExpiredMessage();', '    }', '}'],
     callers: [{ method: 'onStart()', owner: 'PlanActivity', note: 'Plan screen becomes visible' }, { method: 'showExpiredPlan()', owner: 'PlanActivity', note: 'Selects the informational view' }] },
   { id: 'atlas-stack', appId: 'atlas', category: 'Self-closing', method: 'returnToLauncher()', owner: 'NavigationController', signature: 'void returnToLauncher(Activity activity)', file: 'dev/example/atlas/NavigationController.java', line: 112,

@@ -74,7 +74,7 @@ class MethodTraceModule : Module() {
     }
 
     AsyncFunction("requestRoot") {
-      // This fixed diagnostic command cannot run user input or alter any APK.
+      // Fixed diagnostic command; does not accept user input.
       try {
         val process = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
         rootProcess = process
@@ -243,9 +243,15 @@ class MethodTraceModule : Module() {
     app?.sourceDir = copy.path
     app?.publicSourceDir = copy.path
     val name = app?.let { pm.getApplicationLabel(it).toString() } ?: info.packageName
-    val filename = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-      if (it.moveToFirst()) it.getString(0) else null
-    } ?: "Selected APK"
+    // A readable document need not support a separate metadata query.
+    val filename = try {
+      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        val column = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (column >= 0 && it.moveToFirst()) it.getString(column) else null
+      }
+    } catch (_: RuntimeException) {
+      null
+    }?.takeIf { it.isNotBlank() } ?: "Selected APK"
     return Resolved(listOf(copy), info.packageName, name, info.versionName ?: "Unknown", filename, copy)
   }
 

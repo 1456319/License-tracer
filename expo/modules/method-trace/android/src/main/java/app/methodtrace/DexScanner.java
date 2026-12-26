@@ -12,8 +12,8 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.*;
 
-/** Read-only API-reference index. Does not execute, rewrite or decompile app code;
- *  changes to a package happen only through DexPatcher on explicit user edits. */
+/** API-reference index. Does not execute or decompile app code; package changes
+ *  happen only through DexPatcher on explicit user edits. */
 public final class DexScanner {
   public interface Progress { void update(String stage, int current, int total); }
   public static final long MAX_APK = 200L * 1024 * 1024;
