@@ -30,7 +30,7 @@ def tap_node(node):
 def find(label, tap=False, timeout=40, *, startup=False):
     deadline = time.monotonic() + timeout
     last_screen, last_error = [], None
-    waited_for_launcher = False
+    closed_launcher = False
     while time.monotonic() < deadline:
         try:
             screen = nodes(deadline)
@@ -44,13 +44,14 @@ def find(label, tap=False, timeout=40, *, startup=False):
         messages = [n.get("text", "") for n in screen if n.get("package") == "android"
                     and n.get("text", "").endswith(" isn't responding")]
         if messages:
-            wait = [n for n in screen if n.get("package") == "android"
-                    and n.get("text") == "Wait" and n.get("clickable") == "true"]
-            if not startup or waited_for_launcher or messages != ["Quickstep isn't responding"] or len(wait) != 1:
+            close = [n for n in screen if n.get("package") == "android"
+                     and n.get("text") == "Close app" and n.get("clickable") == "true"]
+            if (not startup or closed_launcher or messages != ["Quickstep isn't responding"]
+                    or len(close) != 1 or not adb("get-serialno", timeout=3).startswith("emulator-")):
                 raise AssertionError(("Android app not responding", messages))
-            print("Quickstep isn't responding during startup. Tapping Wait once.", flush=True)
-            waited_for_launcher = True
-            tap_node(wait[0])
+            print("Quickstep isn't responding during startup. Closing the frozen emulator launcher once.", flush=True)
+            closed_launcher = True
+            tap_node(close[0])
             time.sleep(0.5)
             continue
         for n in screen:
