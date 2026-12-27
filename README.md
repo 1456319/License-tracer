@@ -39,10 +39,10 @@ bun run test
 bun run typecheck
 bunx expo prebuild --platform android --no-install
 cd android
-./gradlew :method-trace:testReleaseUnitTest
+./gradlew :method-trace-native:test
 NODE_ENV=production ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
 ```
 
-The APK is under `expo/android/app/build/outputs/apk/release/`. For development with a connected Android device, run `bun run android` from `expo/`. For the storage and scan-controller tests alone, Node 24 can run `node --test tests/*.test.mjs` there without installing app dependencies. `:method-trace:testReleaseUnitTest` builds a DEX in memory and exercises the patch engine end to end: value edits, call removal, branch inversion, error codes, signature stripping, `resources.arsc` alignment and a signed artifact verified by `apksig`'s verifier.
+The APK is under `expo/android/app/build/outputs/apk/release/`. For development with a connected Android device, run `bun run android` from `expo/`. For the storage and scan-controller tests alone, Node 24 can run `node --test tests/*.test.mjs` there without installing app dependencies. `:method-trace-native:test` builds a DEX in memory and exercises the patch engine end to end: value edits, call removal, branch inversion, error codes, signature stripping, `resources.arsc` alignment and a signed artifact verified by `apksig`'s verifier.
 
 The [workflow](.github/workflows/android.yml) checks version metadata, native module discovery, packaged scanner and patcher classes, runs the patch engine unit tests and checks APK signing. Its emulator test uses a generated launcher APK with one known close reference and one known constant: the test plans a value edit, builds the patched APK on device and confirms the re-scanned report shows the new value. See the [functional audit](ANALYSIS.md) for scope, checks and remaining limits.

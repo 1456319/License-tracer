@@ -48,7 +48,20 @@ jobs:
       - name: Run patch engine unit tests
         run: |
           cd android
-          ./gradlew :method-trace:testReleaseUnitTest --stacktrace
+          ./gradlew :method-trace-native:test --max-workers=2 --console=plain || {
+            ./gradlew :method-trace-native:tasks --all --console=plain | grep -i test
+            exit 1
+          }
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          reports = Path('../modules/method-trace/android/build/test-results')
+          cases = [case for report in reports.glob('*/TEST-*.DexPatcherTest.xml')
+                   for case in ElementTree.parse(report).iter('testcase') if case.find('skipped') is None]
+          if not cases:
+              raise SystemExit("Missing native test results")
+          print(f"Ran {len(cases)} native tests")
+          PYTHON
       - name: Build standalone test APK
         env:
           NODE_ENV: production
