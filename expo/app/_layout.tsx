@@ -26,10 +26,10 @@ const userInterfaceStyle = Constants.expoConfig?.userInterfaceStyle ?? "light";
 // The plugin receives a short-lived grant in a separate Android activity. Check
 // for its one-shot import on startup, resume, or completion of a concurrent scan.
 function PluginImport() {
-  const { loaded, scanning, root } = useInspection();
+  const { loaded, scanning, patching, root } = useInspection();
   const last = useRef<string | null>(null);
   useEffect(() => {
-    if (!loaded || scanning || root === "checking") return;
+    if (!loaded || scanning || patching || root === "checking") return;
     const consume = () => {
       const token = nativeInspection?.pendingPluginFile?.();
       if (!token || token === last.current) return;
@@ -42,7 +42,7 @@ function PluginImport() {
     });
     if (AppState.currentState !== "background") consume();
     return () => subscription.remove();
-  }, [loaded, scanning, root]);
+  }, [loaded, scanning, patching, root]);
   return null;
 }
 

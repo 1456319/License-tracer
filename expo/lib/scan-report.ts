@@ -3,6 +3,8 @@ import type { Finding, FindingFilter } from './inspection-data';
 export type InspectionPackage = {
   id: string; name: string; packageName: string; version: string; size: string;
   icon: 'note.text' | 'waveform' | 'checklist' | 'shippingbox'; date: string; file: string; origin?: 'apk';
+  /** Present on imported-file reports so the patch engine can reopen the same document. */
+  sourceUri?: string;
 };
 export type ScanReport = {
   app: InspectionPackage; findings: Finding[]; dexEntries: string[]; methodsScanned: number;
@@ -19,6 +21,8 @@ export function isScanReport(value: unknown): value is ScanReport {
   if (!object(value) || !object(value.app) || value.app.origin !== 'apk' || !text(value.app.id) || !/^apk-[a-zA-Z0-9-]{1,64}$/.test(value.app.id)) return false;
   if (!['name', 'packageName', 'version', 'size', 'date', 'file'].every(k => text((value.app as Record<string, unknown>)[k])) || value.app.icon !== 'shippingbox') return false;
   if (!strings(value.dexEntries) || value.dexEntries.length === 0 || !strings(value.limitations) || !integer(value.methodsScanned) || !integer(value.elapsedMs) || typeof value.installed !== 'boolean') return false;
+  const sourceUri = (value.app as Record<string, unknown>)['sourceUri'];
+  if (sourceUri !== undefined && (!text(sourceUri) || !/^(?:content|file):\/\//.test(sourceUri))) return false;
   if (!object(value.device) || !text(value.device.model) || !integer(value.device.apiLevel)) return false;
   const appId = value.app.id;
   if (!value.app.packageName || value.dexEntries.length > 64 || new Set(value.dexEntries).size !== value.dexEntries.length) return false;
@@ -32,7 +36,9 @@ export function isScanReport(value: unknown): value is ScanReport {
       ['method', 'owner', 'signature', 'file', 'explanation', 'evidence', 'dexEntry'].every(k => text(f[k])) &&
       value.dexEntries instanceof Array && value.dexEntries.includes(f.dexEntry) && integer(f.instructionOffset) &&
       (f.line === null || integer(f.line)) && strings(f.source) && f.source.length > 0 && typeof f.callersTruncated === 'boolean' &&
-      Array.isArray(f.callers) && f.callers.length <= 100 && f.callers.every(c => object(c) && text(c.method) && text(c.owner) && text(c.note));
+      Array.isArray(f.callers) && f.callers.length <= 100 && f.callers.every(c => object(c) && text(c.method) && text(c.owner) && text(c.note)) &&
+      (f.instructions === undefined || (Array.isArray(f.instructions) && f.instructions.length <= 64 &&
+        f.instructions.every(row => object(row) && integer(row.o) && text(row.t) && row.t.length >= 1 && row.t.length <= 32 && text(row.d) && row.d.length >= 1 && row.d.length <= 240)));
   });
 }
 

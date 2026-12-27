@@ -27,8 +27,9 @@ XML
 cat > Fixture.java <<'JAVA'
 package app.methodtrace.fixture;
 public final class Fixture extends android.app.ListActivity {
+  public static int fixtureValue;
   public void onDone() { closeFixture(); }
-  public void closeFixture() { finish(); }
+  public void closeFixture() { fixtureValue = 1; finish(); }
 }
 JAVA
 javac --release 8 -g -cp "$platform" -d classes Fixture.java PluginSender.java

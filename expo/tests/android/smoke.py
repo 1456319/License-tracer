@@ -27,7 +27,7 @@ def tap_node(node):
     adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2), timeout=5)
 
 
-def find(label, tap=False, timeout=40, *, startup=False):
+def find(label, tap=False, timeout=40, *, startup=False, scrolls=0):
     deadline = time.monotonic() + timeout
     last_screen, last_error = [], None
     closed_launcher = False
@@ -62,6 +62,12 @@ def find(label, tap=False, timeout=40, *, startup=False):
             if tap:
                 tap_node(n)
             return
+        if scrolls and any(n.get("package") == package for n in screen):
+            # The combined evidence and test result can extend below the fold.
+            width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+            x = str(width // 2)
+            adb("shell", "input", "swipe", x, str(height * 3 // 4), x, str(height // 3), "450")
+            scrolls -= 1
         time.sleep(min(0.5, max(0, deadline - time.monotonic())))
     raise AssertionError((label, last_error, [(n.get("text"), n.get("content-desc")) for n in last_screen][:60]))
 
@@ -120,7 +126,7 @@ def test():
     find("app.methodtrace.fixture")
     find("Explore APK findings", tap=True)
     find("closeFixture()", tap=True)
-    find("debug line 4")
+    find("debug line 5")
     find("Direct callers", tap=True)
     find("onDone()V")
     find("Save method", tap=True)
@@ -150,6 +156,22 @@ def test():
     find("Saved (0)")
     find("closeFixture()")
     print("Document picker → independent APK report passed", flush=True)
+
+    # Value editing: plan a const change, build the patched APK and verify it by re-scan.
+    find("closeFixture()", tap=True)
+    find("const/4 0x1", tap=True)
+    find("Set to 2", scrolls=3, tap=True)
+    find("Patch APK", scrolls=3, tap=True)
+    find("Patched APK verified", scrolls=3, timeout=120)
+    find("const/4 0x1 (1) → const/4 0x2 (2)", scrolls=3)
+    adb("shell", "am", "force-stop", package)
+    launch()
+    find("Change package,", tap=True)
+    find("AAA Trace Fixture (patched)", tap=True)
+    find("Explore APK findings", tap=True)
+    find("closeFixture()", tap=True)
+    find("const/4 0x2")
+    print("Value edit → patched APK → re-scan verification passed", flush=True)
 
     # The synthetic sender grants one URI only during the exported activity.
     # Clear just this disposable emulator installation before the cold start.
