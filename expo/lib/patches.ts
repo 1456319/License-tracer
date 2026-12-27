@@ -82,10 +82,14 @@ export function replacementCaption(row: InstructionRow, op: PatchOp, value?: str
 
 export function buildEdit(finding: { id: string; dexEntry?: string; owner: string; signature: string }, row: InstructionRow, op: PatchOp, value?: string): PatchEdit | null {
   if (!finding.dexEntry) return null;
+  // Scanner results use dotted names for display. Native identity is the
+  // descriptor in the signature. Both representations must agree.
+  const owner = /^(L[^;]+;)->/.exec(finding.signature)?.[1];
+  if (!owner || (finding.owner !== owner && finding.owner !== owner.slice(1, -1).replace(/\//g, '.'))) return null;
   return {
     id: `${finding.id}:${row.o}:${op}`,
     dexEntry: finding.dexEntry,
-    owner: finding.owner,
+    owner,
     signature: finding.signature,
     instructionOffset: row.o,
     op,
