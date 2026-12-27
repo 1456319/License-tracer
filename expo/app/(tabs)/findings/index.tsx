@@ -1,3 +1,4 @@
+import { WorkspaceLoading } from '@/components/analysis-actions';
 import { useEffect, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
@@ -17,7 +18,8 @@ export default function FindingsScreen() {
   useEffect(() => { if (params.app !== state.selectedAppId) setCategory('All'); else if (params.category && filters.includes(params.category as FindingFilter)) setCategory(params.category as FindingFilter); setQuery(''); setMode('all'); }, [params.category, params.app, params.intent, state.selectedAppId]);
   const insets = useContentInsets();
   const app = visiblePackages(state).find(p => p.id === state.selectedAppId);
-  if (!app || !state.loaded) return <View className="flex-1 bg-background">{state.loaded ? <EmptyWorkspace onRestore={() => setSamplesVisible(true)} /> : null}</View>;
+  if (!state.loaded) return <WorkspaceLoading />;
+  if (!app) return <View className="flex-1 bg-background"><EmptyWorkspace onRestore={() => setSamplesVisible(true)} /></View>;
   const matches = selectFindings(app.id, mode === 'saved' ? 'Saved' : category, query, state.saved);
   const report = currentReport();
   return <KeyboardAvoidingView testID="findings-screen" style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScreenActions />

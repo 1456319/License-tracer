@@ -5,4 +5,18 @@
       <category android:name="android.intent.category.LAUNCHER" />
     </intent>
   </queries>
+  <application>
+    <activity android:name="app.methodtrace.MpFileActivity" android:exported="true"
+        android:label="Inspect with Method Trace" android:screenOrientation="portrait"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+      <intent-filter>
+        <action android:name="io.github.abdurazaaqmohammed.MPManager.action.FILE_MENU" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+      <meta-data android:name="io.github.abdurazaaqmohammed.MPManager.PLUGIN_ID" android:value="methodtrace.inspect" />
+      <meta-data android:name="io.github.abdurazaaqmohammed.MPManager.TITLE" android:value="Inspect with Method Trace" />
+      <meta-data android:name="io.github.abdurazaaqmohammed.MPManager.FILE_MIME" android:value="*/*" />
+      <meta-data android:name="io.github.abdurazaaqmohammed.MPManager.FILE_PATTERN" android:value=".*[.][aA][pP][kK]" />
+    </activity>
+  </application>
 </manifest>

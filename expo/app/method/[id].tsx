@@ -1,3 +1,4 @@
+import { WorkspaceLoading } from '@/components/analysis-actions';
 import { useState } from 'react';
 import { ScrollView, Text, TextInput, View, Pressable } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -27,13 +28,15 @@ export default function MethodScreen() {
   const [pending, setPending] = useState<PatchEdit[]>([]);
   const packages = visiblePackages(state);
   const method = packages.flatMap(app => selectFindings(app.id)).find(f => f.id === id);
-  if (!state.loaded) return null;
+  if (!state.loaded) return <WorkspaceLoading />;
   if (!method) return <EmptyState title="Method not found" action={{ label: 'Go to findings', onPress: () => router.replace('/(tabs)/findings') }} />;
   const saved = state.saved.includes(method.id);
   const app = packages.find(p => p.id === method.appId)!;
   const patch = state.patches.find(record => record.baseReportId === method.appId);
   const rows: InstructionRow[] | undefined = method.origin === 'apk' ? method.instructions : undefined;
-  const editable = method.origin === 'apk' && !!method.dexEntry && !!rows && rows.length > 0;
+  // A one-time MP handoff has no reusable URI after the scan.
+  const report = state.reports.find(r => r.app.id === method.appId);
+  const editable = !!(report?.installed || app.sourceUri) && method.origin === 'apk' && !!method.dexEntry && !!rows && rows.length > 0;
   // Narrowed once so the edit helpers below never see an undefined finding.
   const target = { id: method.id, appId: method.appId, dexEntry: method.dexEntry, owner: method.owner, signature: method.signature };
   function toggle() {
@@ -66,7 +69,7 @@ export default function MethodScreen() {
     return string ? string[1] : '';
   }
   const renderRow = (row: InstructionRow, index: number) => {
-    const ops = opsForRow(row);
+    const ops = editable ? opsForRow(row) : [];
     const expanded = expandedRow === row.o;
     const isConst = ops.includes('setValue') && !row.d.includes('"');
     const quickValues = isConst && ops.includes('setValue')
@@ -149,7 +152,7 @@ export default function MethodScreen() {
           <Text selectable className="font-mono text-[12px] text-foreground">{patch.artifact.name}</Text>
           <Text className="text-[12px] text-muted-foreground">{(patch.artifact.sizeBytes / 1048576).toFixed(1)} MB · sha256 {patch.artifact.sha256.slice(0, 12)}… · signed with {patch.artifact.signedWith}</Text>
           {patch.applied.map(change => <Text key={change.id} selectable className="font-mono text-[12px] text-foreground">{change.before} → {change.after}</Text>)}
-          <Text className="text-[12px] text-muted-foreground">A fresh scan of the patched file is in Library as "{app.name} (patched)". The patched copy installs separately; it never replaces the original.</Text>
+          <Text className="text-[12px] text-muted-foreground">A fresh scan of the patched file is in Library as "{app.name} (patched)". The output file keeps the original package ID.</Text>
         </View> : null}
       </View> : null}
       <View className="mt-group"><SectionTitle title="Why this was flagged" /><View className="flex-row gap-item"><Icon name="checkmark.circle" size={19} color={c.primary} /><Text className="flex-1 text-[15px] leading-[22px] text-foreground">{method.evidence}</Text></View></View>

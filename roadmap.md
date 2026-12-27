@@ -11,4 +11,7 @@
 - [ ] Patch a split package by merging its archives without entry-name collisions, and export the patched APK through a share sheet.
 - [ ] Compare the locating logic with Lucky Patcher, Morphe and MP Manager and document where pattern-based smali rules could replace manual offsets. (See docs/patching-landscape.md.)
 
-Runtime tracing, Java decompilation, MP Manager and Shizuku are outside this build. Direct API references alone cannot establish why an app exited.
+- [x] Register the MP Manager file-menu action and connect it to the scan controller.
+- [ ] Verify discovery and certificate confirmation in the installed MP Manager release on a physical Pixel 10 Pro XL. Try cancel, one APK, a repeat scan while Method Trace is running, and a multi-file selection. Only confirmed single-file requests should add reports.
+
+Runtime tracing, Java decompilation and Shizuku are outside this build. Direct API references alone cannot establish why an app exited.

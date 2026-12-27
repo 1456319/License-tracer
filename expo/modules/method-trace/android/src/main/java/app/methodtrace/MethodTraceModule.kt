@@ -4,7 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
+import android.os.Handler
+import android.os.Looper
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -22,7 +23,10 @@ class MethodTraceModule : Module() {
   private val worker = Executors.newSingleThreadExecutor()
   private val busy = AtomicBoolean(false)
   private val cancelled = AtomicBoolean(false)
-  private var picker: Promise? = null
+  private data class Picker(val request: Int, val promise: Promise)
+  private val main = Handler(Looper.getMainLooper())
+  private var nextRequest = 26104
+  private var picker: Picker? = null
   @Volatile private var rootProcess: Process? = null
   private val context get() = requireNotNull(appContext.reactContext)
 
@@ -31,21 +35,34 @@ class MethodTraceModule : Module() {
     Events("onProgress")
 
     Function("device") { mapOf("model" to Build.MODEL, "manufacturer" to Build.MANUFACTURER, "apiLevel" to Build.VERSION.SDK_INT) }
-    Function("cancel") { cancelled.set(true) }
+    Function("pendingPluginFile") { ApkInput.pending.get()?.token }
+    Function("cancel") {
+      cancelled.set(true)
+      main.post {
+        val current = picker ?: return@post
+        picker = null
+        current.promise.resolve(null)
+        try { appContext.currentActivity?.finishActivity(current.request) } catch (_: RuntimeException) { }
+      }
+      Unit
+    }
 
     AsyncFunction("pickApk") { promise: Promise ->
       val activity = appContext.currentActivity
       if (picker != null || busy.get()) promise.reject("busy", "An operation is already in progress.", null)
       else if (activity == null) promise.reject("no_activity", "Open the app and try again.", null)
       else {
-        picker = promise
+        // Late results from a cancelled picker must not settle the next request.
+        val request = nextRequest
+        nextRequest = if (request == 32767) 26104 else request + 1
+        picker = Picker(request, promise)
         try {
           activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
             putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/vnd.android.package-archive", "application/octet-stream", "application/zip"))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          }, 26104)
+          }, request)
         } catch (_: Exception) {
           picker = null
           promise.reject("picker_failed", "The Android file chooser could not open.", null)
@@ -54,12 +71,13 @@ class MethodTraceModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     OnActivityResult { _, result ->
-      if (result.requestCode == 26104) {
-        val promise = picker
+      val current = picker
+      if (current != null && result.requestCode == current.request) {
+        val promise = current.promise
         picker = null
         val uri = result.data?.data
-        if (result.resultCode != Activity.RESULT_OK || uri == null) promise?.resolve(null)
-        else promise?.resolve(uri.toString())
+        if (result.resultCode != Activity.RESULT_OK || uri == null) promise.resolve(null)
+        else promise.resolve(uri.toString())
       }
     }
 
@@ -97,7 +115,7 @@ class MethodTraceModule : Module() {
         worker.execute {
           var temporary: File? = null
           try {
-            val resolved = resolve(source, installed)
+            val resolved = resolve(source, installed, shared = source.startsWith("mp:"))
             temporary = resolved.temporary
             val id = "apk-" + UUID.randomUUID().toString()
             val report = DexScanner.scan(resolved.files, id, cancelled) { stage, current, total ->
@@ -107,7 +125,7 @@ class MethodTraceModule : Module() {
               "id" to id, "name" to resolved.name, "packageName" to resolved.packageName,
               "version" to resolved.version, "size" to "%.1f MB".format(java.util.Locale.US, resolved.files.sumOf { it.length() } / 1048576.0),
               "file" to resolved.filename, "icon" to "shippingbox", "date" to java.time.Instant.now().toString(), "origin" to "apk")
-            if (!installed) appMeta["sourceUri"] = source
+            if (!installed && !source.startsWith("mp:")) appMeta["sourceUri"] = source
             report["app"] = appMeta
             report["device"] = mapOf("model" to Build.MODEL, "apiLevel" to Build.VERSION.SDK_INT)
             report["installed"] = installed
@@ -167,7 +185,7 @@ class MethodTraceModule : Module() {
             verification["installed"] = false
             verification["limitations"] = listOf(
               "This report was produced by re-scanning the patched APK built from " + resolved.filename + ".",
-              "The patched file is signed with " + PatchSigner.SIGNER_NAME + ", so it installs as a separate app, never over the original.")
+              "The patched file is signed with " + PatchSigner.SIGNER_NAME + ", and retains the original package ID.")
             result["artifact"] = mapOf("name" to signed.name, "path" to signed.absolutePath, "sizeBytes" to signed.length(),
               "sha256" to sha256(signed), "signedWith" to PatchSigner.SIGNER_NAME)
             pruneOldArtifacts(outputDir, signed)
@@ -196,7 +214,7 @@ class MethodTraceModule : Module() {
 
     OnDestroy {
       cancelled.set(true)
-      picker?.reject("cancelled", "The app was closed.", null)
+      picker?.promise?.reject("cancelled", "The app was closed.", null)
       picker = null
       rootProcess?.destroyForcibly()
       worker.shutdownNow()
@@ -208,7 +226,7 @@ class MethodTraceModule : Module() {
   }
 
   /** Shared source resolution for scanning and patching. PackageManager supplies installed paths; JS never supplies a file path. */
-  private fun resolve(source: String, installed: Boolean): Resolved {
+  private fun resolve(source: String, installed: Boolean, shared: Boolean = false): Resolved {
     val pm = context.packageManager
     if (installed) {
       @Suppress("DEPRECATION") val info = pm.getPackageInfo(source, 0)
@@ -218,41 +236,30 @@ class MethodTraceModule : Module() {
       return Resolved(files, info.packageName, pm.getApplicationLabel(app).toString(),
         info.versionName ?: "Unknown", "Installed package (${files.size} APK files)", null)
     }
-    val uri = Uri.parse(source)
-    if (uri.scheme != "content") throw DexScanner.ScanStopped("invalid_apk")
-    val copy = File.createTempFile("method-trace-", ".apk", context.cacheDir)
-    sendProgress("Reading selected APK")
-    context.contentResolver.openInputStream(uri).use { input ->
-      requireNotNull(input)
-      copy.outputStream().use { out ->
-        val buffer = ByteArray(16384)
-        var total = 0L
-        while (true) {
-          if (cancelled.get()) throw DexScanner.ScanStopped("cancelled")
-          val n = input.read(buffer)
-          if (n < 0) break
-          total += n
-          if (total > DexScanner.MAX_APK) throw DexScanner.ScanStopped("apk_limit")
-          out.write(buffer, 0, n)
-        }
+    val staged = if (shared) {
+      val pending = ApkInput.pending.get()
+      if (pending == null || pending.token != source || !ApkInput.pending.compareAndSet(pending, null)) {
+        throw DexScanner.ScanStopped("apk_unreadable")
       }
+      pending
+    } else {
+      sendProgress("Reading selected APK")
+      ApkInput.copy(context, Uri.parse(source), cancelled)
     }
-    @Suppress("DEPRECATION") val info = pm.getPackageArchiveInfo(copy.path, 0)
-      ?: throw DexScanner.ScanStopped("invalid_apk")
-    val app = info.applicationInfo
-    app?.sourceDir = copy.path
-    app?.publicSourceDir = copy.path
-    val name = app?.let { pm.getApplicationLabel(it).toString() } ?: info.packageName
-    // A readable document need not support a separate metadata query.
-    val filename = try {
-      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-        val column = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (column >= 0 && it.moveToFirst()) it.getString(column) else null
-      }
-    } catch (_: RuntimeException) {
-      null
-    }?.takeIf { it.isNotBlank() } ?: "Selected APK"
-    return Resolved(listOf(copy), info.packageName, name, info.versionName ?: "Unknown", filename, copy)
+    val copy = staged.file
+    try {
+      @Suppress("DEPRECATION") val info = pm.getPackageArchiveInfo(copy.path, 0)
+        ?: throw DexScanner.ScanStopped("invalid_apk")
+      val app = info.applicationInfo
+      app?.sourceDir = copy.path
+      app?.publicSourceDir = copy.path
+      val name = app?.let { pm.getApplicationLabel(it).toString() } ?: info.packageName
+      return Resolved(listOf(copy), info.packageName, name, info.versionName ?: "Unknown", staged.name, copy)
+    } catch (failure: Throwable) {
+      // Until resolve returns, the caller cannot clean up the staged file.
+      copy.delete()
+      throw failure
+    }
   }
 
   private class Resolved(

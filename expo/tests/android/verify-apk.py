@@ -1,5 +1,7 @@
 """Check bundled app identity and scanner markers, including R8 builds."""
 import io
+import os
+import subprocess
 import json
 from pathlib import Path
 import re
@@ -24,6 +26,29 @@ def inspect(archive):
     return config, bundle
 
 
+def verify_install(path, expected):
+    """Read Android's binary manifest independently of the embedded JS config."""
+    tools = Path(os.environ['ANDROID_HOME']) / 'build-tools'
+    versions = [d for d in tools.iterdir() if re.fullmatch(r'\d+(?:\.\d+)*', d.name) and (d / 'aapt').is_file()]
+    aapt = max(versions, key=lambda d: tuple(map(int, d.name.split('.')))) / 'aapt'
+    badging = subprocess.check_output([str(aapt), 'dump', 'badging', str(path)], text=True, timeout=30)
+    verify_badging(badging, expected)
+
+
+def verify_badging(badging, expected):
+    package = next((line for line in badging.splitlines() if line.startswith('package: ')), '')
+    fields = dict(re.findall(r"(\w+)='([^']*)'", package))
+    for key, value in [('name', expected['android']['package']), ('versionName', expected['version']),
+                       ('versionCode', str(expected['android']['versionCode']))]:
+        if fields.get(key) != value:
+            raise ValueError(f"Manifest {key} expected {value}, got {fields.get(key)}")
+    platforms = next((line for line in badging.splitlines() if line.startswith('native-code:')), '')
+    missing = {'arm64-v8a', 'x86_64'} - set(re.findall(r"'([^']+)'", platforms))
+    if missing:
+        raise ValueError(f"Missing required native architectures {sorted(missing)}")
+    print(package, platforms)
+
+
 if __name__ == '__main__':
     path = Path(sys.argv[1])
     if path.suffix == '.zip':
@@ -36,9 +61,15 @@ if __name__ == '__main__':
     else:
         with zipfile.ZipFile(path) as apk:
             config, bundle = inspect(apk)
+            manifest = apk.read('AndroidManifest.xml')
+            for marker in ('app.methodtrace.MpFileActivity', 'methodtrace.inspect',
+                           'io.github.abdurazaaqmohammed.MPManager.action.FILE_MENU'):
+                assert marker.encode('utf-16le') in manifest or marker.encode() in manifest, marker
+            assert b'pendingPluginFile' in bundle, 'Missing MP Manager handoff'
         root = Path(__file__).resolve().parents[2]
         expected = json.loads((root / 'app.json').read_text())['expo']
         version = json.loads((root / 'package.json').read_text())['version']
+        verify_install(path, expected)
         assert config['version'] == expected['version'] == version
         for key in ('package', 'versionCode'):
             assert config['android'][key] == expected['android'][key]

@@ -260,7 +260,11 @@ test('applyPatch stores the artifact, adds the verification report and persists 
   const baseId = store.getState().reports[0].app.id;
   const edit = { id: baseId + '-0:0:setValue', dexEntry: 'apk[0]/classes.dex', owner: 'LMain;',
     signature: 'LMain;->close()V', instructionOffset: 0, op: 'setValue', value: '1' };
-  assert.equal(await store.applyPatch(baseId, [edit]), true);
+  const building = store.applyPatch(baseId, [edit]);
+  assert.equal(store.getState().patching, true);
+  assert.equal(await store.inspectPluginFile('mp:queued'), false);
+  assert.ok(!calls.some(c => c[0] === 'mp:queued'));
+  assert.equal(await building, true);
   const state = store.getState();
   assert.equal(state.patching, false);
   assert.equal(state.patchError, null);
@@ -417,4 +421,97 @@ test('a stale progress callback cannot replace the progress of a new scan', asyn
   deferred.resolve(report('apk-2', true));
   assert.equal(store.getState().progress.stage, 'Current');
   assert.equal(await next, true);
+});
+
+test('MP file action uses the report pipeline without the picker, an installed scan or root', async () => {
+  const { store, calls, engine } = setup();
+  await store.load();
+  assert.equal(await store.inspectPluginFile('file:///untrusted'), false);
+  const shared = report();
+  delete shared.app.sourceUri;
+  const analyze = engine.analyze;
+  engine.analyze = async (...args) => { await analyze(...args); return shared; };
+  assert.equal(await store.inspectPluginFile('mp:test'), true);
+  assert.equal(store.getState().reports[0].app.sourceUri, undefined);
+  assert.deepEqual(calls[0], ['mp:test', false]);
+  assert.equal(store.getState().selectedAppId, 'apk-1');
+  assert.equal(store.getState().reports[0].installed, false);
+  const previous = store.getState().reports;
+  engine.analyze = async () => report('apk-unexpected', true);
+  assert.equal(await store.inspectPluginFile('mp:second'), false);
+  assert.equal(store.getState().reports, previous);
+  assert.equal(store.getState().scanError, 'invalid_report');
+  assert.ok(!calls.includes('picker') && !calls.includes('root'));
+});
+
+test('cancel releases an unresolved picker and its late result cannot replace another scan', async () => {
+  const picker = Promise.withResolvers();
+  const { store, calls } = setup({ pickApk: () => picker.promise });
+  await store.load();
+  const first = store.inspectApk();
+  store.cancelScan();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(store.getState().scanning, false);
+  assert.equal(await first, false);
+  assert.equal(await store.inspectApk('app.methodtrace.fixture'), true);
+  picker.resolve('content://old');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(!calls.some(c => c[0] === 'content://old'));
+  assert.equal(store.getState().reports.length, 1);
+  assert.equal(store.getState().reports[0].installed, true);
+});
+
+test('partial recovery protects damaged reports and bookmarks until explicitly accepted', async () => {
+  const bad = report('apk-damaged');
+  bad.findings[0].source = [];
+  const original = JSON.stringify({ reports: [bad, report()], saved: ['apk-damaged-0', 'apk-1-0'], samplesVisible: false });
+  const { store, persisted } = setup({}, original);
+  await store.load();
+  store.choosePackage('apk-1');
+  store.saveFinding('apk-1-0');
+  await store.flush();
+  assert.equal(persisted(), original);
+  assert.equal(store.getState().skippedReports, 1);
+  assert.equal(store.getState().loaded, false);
+  assert.equal(store.getState().storageError, true);
+  assert.deepEqual(store.getState().saved, ['apk-1-0']);
+  store.acceptRecovery();
+  await store.flush();
+  assert.equal(store.getState().loaded, true);
+  assert.deepEqual(JSON.parse(persisted()).reports, [report()]);
+  assert.deepEqual(JSON.parse(persisted()).saved, ['apk-1-0']);
+});
+
+test('temporary recovery never overwrites the original, even if all reports are unreadable', async () => {
+  for (const reports of [[null], [report(), null], 'broken']) {
+    const original = JSON.stringify({ reports });
+    const { store, persisted } = setup({}, original);
+    await store.load();
+    assert.ok(store.getState().storageError);
+    store.continueWithoutSaving();
+    store.acceptRecovery();
+    assert.ok(await store.inspectApk());
+    await store.flush();
+    assert.equal(persisted(), original);
+  }
+});
+
+test('an MP file that failed before consumption can be retried exactly once without a picker', async () => {
+  let pending = 'mp:retry';
+  const { store, calls, engine } = setup({ pendingPluginFile: () => pending });
+  await store.load();
+  const register = engine.addListener;
+  engine.addListener = () => { throw Error('listener'); };
+  assert.equal(await store.inspectPluginFile(pending), false);
+  assert.equal(store.getState().retryPlugin, pending);
+  engine.addListener = register;
+  engine.analyze = async source => {
+    assert.equal(source, pending);
+    pending = null;
+    return report();
+  };
+  assert.ok(await store.inspectPluginFile('mp:retry'));
+  assert.equal(store.getState().retryPlugin, null);
+  assert.ok(!calls.includes('picker'));
+  assert.equal(store.getState().reports.length, 1);
 });
