@@ -32,6 +32,7 @@ jobs:
           stop = s.index('    import_file("fixture/fixture.apk"', start)
           s = s[:start] + '    find("No APK selected", startup=True)\n' + s[stop:]
           s = s.replace('    find("Patched APK verified",', '    for n in nodes(time.monotonic()+10):\n        if n.get("text"): print(n.get("text")[:200], flush=True)\n    find("Patched APK verified",')
+          s = s.replace('    find("Patch APK", scrolls=3, tap=True)', '    find("Pending edits (1)", scrolls=2)\n    adb("shell", "input", "swipe", "520", "1800", "520", "930", "420")\n    find("Patch APK", scrolls=3, tap=True)')
           p.write_text(s)
           PYTHON
       - name: Enable emulator acceleration on the disposable runner
