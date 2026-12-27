@@ -284,6 +284,7 @@ test('patch failures and invalid results surface messages without touching repor
   for (const [override, expected] of [
     [{ patch: async () => { throw Error('edit_not_found'); } }, 'edit_not_found'],
     [{ patch: async () => ({ artifact: {} }) }, 'invalid_report'],
+    [{ patch: async () => ({ ...patchResult(), verification: undefined }) }, 'invalid_report'],
     [{ patch: async () => patchResult('apk-9') }, 'invalid_report'],
   ]) {
     const { store } = setup(override);
@@ -514,4 +515,15 @@ test('an MP file that failed before consumption can be retried exactly once with
   assert.equal(store.getState().retryPlugin, null);
   assert.ok(!calls.includes('picker'));
   assert.equal(store.getState().reports.length, 1);
+});
+
+test('scanner display names round-trip to the native owner and inconsistent records are rejected', () => {
+  const owner = 'app.methodtrace.fixture.Fixture';
+  const descriptor = 'Lapp/methodtrace/fixture/Fixture;';
+  const target = { id: 'apk-1-0', dexEntry: 'apk[0]/classes.dex', owner, signature: descriptor + '->closeFixture()V' };
+  const row = { o: 0, t: 'const/4', d: 'const/4 0x1 (1)' };
+  const edit = buildEdit(target, row, 'setValue', '2');
+  assert.equal(edit?.owner, descriptor);
+  assert.equal(target.owner, owner);
+  assert.equal(buildEdit({ ...target, owner: 'Different' }, row, 'setValue', '2'), null);
 });

@@ -186,6 +186,7 @@ class MethodTraceModule : Module() {
             verification["limitations"] = listOf(
               "This report was produced by re-scanning the patched APK built from " + resolved.filename + ".",
               "The patched file is signed with " + PatchSigner.SIGNER_NAME + ", and retains the original package ID.")
+            result["verification"] = verification
             result["artifact"] = mapOf("name" to signed.name, "path" to signed.absolutePath, "sizeBytes" to signed.length(),
               "sha256" to sha256(signed), "signedWith" to PatchSigner.SIGNER_NAME)
             pruneOldArtifacts(outputDir, signed)

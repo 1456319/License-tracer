@@ -27,6 +27,12 @@ def tap_node(node):
     adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2), timeout=5)
 
 
+def scroll_down():
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+    x = str(width // 2)
+    adb("shell", "input", "swipe", x, str(height * 3 // 4), x, str(height // 3), "450")
+
+
 def find(label, tap=False, timeout=40, *, startup=False, scrolls=0):
     deadline = time.monotonic() + timeout
     last_screen, last_error = [], None
@@ -64,12 +70,10 @@ def find(label, tap=False, timeout=40, *, startup=False, scrolls=0):
             return
         if scrolls and any(n.get("package") == package for n in screen):
             # The combined evidence and test result can extend below the fold.
-            width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
-            x = str(width // 2)
-            adb("shell", "input", "swipe", x, str(height * 3 // 4), x, str(height // 3), "450")
+            scroll_down()
             scrolls -= 1
         time.sleep(min(0.5, max(0, deadline - time.monotonic())))
-    raise AssertionError((label, last_error, [(n.get("text"), n.get("content-desc")) for n in last_screen][:60]))
+    raise AssertionError((label, last_error, [(n.get("text"), n.get("content-desc")) for n in last_screen if n.get("text") or n.get("content-desc")][:80]))
 
 
 def launch():
@@ -161,6 +165,9 @@ def test():
     find("closeFixture()", tap=True)
     find("const/4 0x1", tap=True)
     find("Set to 2", scrolls=3, tap=True)
+    # The action can appear in the accessibility tree under the transient toast.
+    find("Pending edits (1)", scrolls=2)
+    scroll_down()
     find("Patch APK", scrolls=3, tap=True)
     find("Patched APK verified", scrolls=3, timeout=120)
     find("const/4 0x1 (1) → const/4 0x2 (2)", scrolls=3)
