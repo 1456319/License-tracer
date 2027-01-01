@@ -7,6 +7,7 @@ import org.jf.dexlib2.iface.debug.LineNumber;
 import org.jf.dexlib2.iface.instruction.Instruction;
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
 import org.jf.dexlib2.iface.reference.MethodReference;
+import org.jf.dexlib2.iface.reference.StringReference;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -25,6 +26,20 @@ public final class DexScanner {
     "queryPurchasesAsync", "queryPurchaseHistoryAsync", "queryProductDetailsAsync",
     "querySkuDetailsAsync", "launchBillingFlow", "acknowledgePurchase", "consumeAsync",
     "isFeatureSupported", "queryPurchases"));
+  private static final String LICENSING_SERVICE = "Lcom/android/vending/licensing/ILicensingService;";
+  private static final Set<String> IAB_AIDL = new HashSet<>(Arrays.asList(
+    "getBuyIntent", "getBuyIntentExtraParams", "getPurchases", "consumePurchase",
+    "isBillingSupported", "isBillingSupportedExtraParams"));
+  private static final Set<String> LICENSING_NAMES = new HashSet<>(Arrays.asList(
+    "checkLicense", "verifyBillingState", "verifyActivationCode"));
+  /** Rename-proof licensing evidence: obfuscated apps keep framework Binder interface
+   *  names and log/marker strings even after R8 renames every class and method. */
+  private static final String[] LICENSING_MARKERS = {
+    "checkLicense", "LicenseChecker", "LicenseValidator", "FAIL_NOT_LICENSED",
+    "Using cached license response", "isPurchased=", "verifyBillingState",
+    "verifyActivationCode", "lvl_unlicensed"};
+  private static final Set<String> FINISH_NAMES = new HashSet<>(Arrays.asList(
+    "finish", "finishAffinity", "finishAndRemoveTask", "finishActivity"));
 
   public static final class ScanStopped extends IOException {
     public ScanStopped(String reason) { super(reason); }
@@ -80,15 +95,42 @@ public final class DexScanner {
     return false;
   }
 
-  private static String category(MethodReference target, Map<String, String> supers) {
+  private static boolean implementsType(String type, String base, Map<String, String> supers, Map<String, Set<String>> interfaces) {
+    Set<String> seen = new HashSet<>();
+    Deque<String> pending = new ArrayDeque<>();
+    if (type != null) pending.push(type);
+    while (!pending.isEmpty()) {
+      String current = pending.pop();
+      if (current == null || !seen.add(current)) continue;
+      Set<String> own = interfaces.get(current);
+      if (own != null) for (String parent : own) {
+        if (parent.equals(base)) return true;
+        pending.push(parent);
+      }
+      String parent = supers.get(current);
+      if (parent != null) pending.push(parent);
+    }
+    return false;
+  }
+
+  private static String licensingMarker(String value) {
+    for (String marker : LICENSING_MARKERS) if (value.contains(marker)) return marker;
+    return null;
+  }
+
+  private static String category(MethodReference target, Map<String, String> supers, Map<String, Set<String>> interfaces) {
     String type = target.getDefiningClass(), name = target.getName();
     if ((type.equals("Ljava/lang/System;") && name.equals("exit")) ||
         (type.equals("Ljava/lang/Runtime;") && (name.equals("exit") || name.equals("halt"))) ||
-        (type.equals("Landroid/os/Process;") && (name.equals("killProcess") || name.equals("sendSignal"))) ||
-        (extendsType(type, "Landroid/app/Activity;", supers) && Arrays.asList("finish", "finishAffinity", "finishAndRemoveTask", "finishActivity").contains(name))) return "Self-closing";
+        (type.equals("Landroid/os/Process;") && (name.equals("killProcess") || name.equals("sendSignal")))) return "Process exit";
+    if (extendsType(type, "Landroid/app/Activity;", supers) && FINISH_NAMES.contains(name)) return "Activity close";
     if ((type.equals("Lcom/android/billingclient/api/BillingClient;") && BILLING.contains(name)) ||
         (type.equals("Lcom/android/vending/licensing/LicenseChecker;") && name.equals("checkAccess")) ||
-        (type.equals("Lcom/android/vending/licensing/LicenseCheckerCallback;") && Arrays.asList("allow", "dontAllow", "applicationError").contains(name))) return "Licensing";
+        (type.equals("Lcom/android/vending/licensing/LicenseCheckerCallback;") && Arrays.asList("allow", "dontAllow", "applicationError").contains(name)) ||
+        (type.equals("Lcom/android/vending/billing/IInAppBillingService;") && IAB_AIDL.contains(name)) ||
+        type.equals(LICENSING_SERVICE) ||
+        implementsType(type, LICENSING_SERVICE, supers, interfaces) ||
+        LICENSING_NAMES.contains(name)) return "Licensing";
     return null;
   }
 
@@ -97,6 +139,7 @@ public final class DexScanner {
     List<DexBackedDexFile> dexes = new ArrayList<>();
     List<String> entries = new ArrayList<>();
     Map<String, String> supers = new HashMap<>();
+    Map<String, Set<String>> interfaces = new HashMap<>();
     // Framework parents are absent from the app's DEX files. Follow their
     // public Activity ancestry without loading code from the inspected APK.
     for (String parent : Arrays.asList("app/ListActivity", "app/ExpandableListActivity",
@@ -131,6 +174,9 @@ public final class DexScanner {
           for (ClassDef cls : dex.getClasses()) {
             guard(cancelled, started);
             supers.put(cls.getType(), cls.getSuperclass());
+            Set<String> implemented = new LinkedHashSet<>();
+            for (CharSequence implementedType : cls.getInterfaces()) implemented.add(implementedType.toString());
+            if (!implemented.isEmpty()) interfaces.put(cls.getType(), implemented);
           }
         }
       }
@@ -139,6 +185,7 @@ public final class DexScanner {
     if (dexes.isEmpty()) throw new ScanStopped("no_dex");
     List<Map<String, Object>> results = new ArrayList<>();
     Map<String, List<Map<String, Object>>> hits = new HashMap<>();
+    Set<String> stringSeen = new HashSet<>();
     int[] instructionBudget = {512};
     int methods = 0, instructions = 0;
     for (int d = 0; d < dexes.size(); d++) {
@@ -161,7 +208,7 @@ public final class DexScanner {
             if ((instructions & 2047) == 0) guard(cancelled, started);
             if (instruction.getOpcode().name.startsWith("invoke-") && instruction instanceof ReferenceInstruction && ((ReferenceInstruction) instruction).getReference() instanceof MethodReference) {
               MethodReference target = (MethodReference) ((ReferenceInstruction) instruction).getReference();
-              String cat = category(target, supers);
+              String cat = category(target, supers, interfaces);
               if (cat != null) {
                 if (results.size() >= MAX_FINDINGS) throw new ScanStopped("finding_limit");
                 String signature = key(method), targetSignature = key(target);
@@ -173,7 +220,10 @@ public final class DexScanner {
                 finding.put("file", cls.getSourceFile() == null ? cls.getType() : cls.getType() + " / " + cls.getSourceFile());
                 finding.put("line", line == null || line.getValue() <= 0 ? null : line.getValue()); finding.put("dexEntry", entries.get(d));
                 finding.put("instructionOffset", offset); finding.put("origin", "apk");
-                List<Map<String, Object>> rows = listInstructions(impl, instructionBudget);
+                // Navigation-finish findings are noise at report scale; their evidence line
+                // stays authoritative and the shared instruction budget is reserved for
+                // licensing and process-exit findings the editor can actually patch.
+                List<Map<String, Object>> rows = "Activity close".equals(cat) ? new ArrayList<>() : listInstructions(impl, instructionBudget);
                 if (!rows.isEmpty()) finding.put("instructions", rows);
                 finding.put("explanation", "Static reference to " + targetSignature + ". This does not prove execution, a license failure, or a crash.");
                 finding.put("evidence", "The containing method directly invokes " + targetSignature + " at DEX code-unit offset 0x" + Integer.toHexString(offset) + ".");
@@ -181,6 +231,35 @@ public final class DexScanner {
                 finding.put("callers", new ArrayList<Map<String, Object>>());
                 finding.put("callersTruncated", false);
                 results.add(finding); hits.computeIfAbsent(signature, k -> new ArrayList<>()).add(finding);
+              }
+            }
+            if ((instruction.getOpcode().name.equals("const-string") || instruction.getOpcode().name.equals("const-string-jumbo"))
+                && instruction instanceof ReferenceInstruction && ((ReferenceInstruction) instruction).getReference() instanceof StringReference) {
+              String value = ((StringReference) ((ReferenceInstruction) instruction).getReference()).getString();
+              String marker = licensingMarker(value);
+              if (marker != null) {
+                String signature = key(method);
+                if (stringSeen.add(signature + "\u0000" + marker)) {
+                  if (results.size() >= MAX_FINDINGS) throw new ScanStopped("finding_limit");
+                  Map.Entry<Integer, Integer> line = lines.floorEntry(offset);
+                  String shown = value.length() > 64 ? value.substring(0, 64) + "…" : value;
+                  Map<String, Object> finding = new LinkedHashMap<>();
+                  finding.put("id", reportId + "-" + results.size()); finding.put("appId", reportId);
+                  finding.put("category", "Licensing"); finding.put("kind", "string");
+                  finding.put("method", method.getName() + "(" + String.join("", method.getParameterTypes()) + ")");
+                  finding.put("owner", owner(cls.getType())); finding.put("signature", signature);
+                  finding.put("file", cls.getSourceFile() == null ? cls.getType() : cls.getType() + " / " + cls.getSourceFile());
+                  finding.put("line", line == null || line.getValue() <= 0 ? null : line.getValue()); finding.put("dexEntry", entries.get(d));
+                  finding.put("instructionOffset", offset); finding.put("origin", "apk");
+                  List<Map<String, Object>> rows = listInstructions(impl, instructionBudget);
+                  if (!rows.isEmpty()) finding.put("instructions", rows);
+                  finding.put("explanation", "Const-string licensing marker (" + marker + "). Static evidence only; string presence does not prove execution or a license decision.");
+                  finding.put("evidence", "The containing method loads the string \"" + shown + "\" at DEX code-unit offset 0x" + Integer.toHexString(offset) + ".");
+                  finding.put("source", Arrays.asList(signature, String.format("0x%04x  const-string  \"%s\"", offset, shown)));
+                  finding.put("callers", new ArrayList<Map<String, Object>>());
+                  finding.put("callersTruncated", false);
+                  results.add(finding);
+                }
               }
             }
             offset += instruction.getCodeUnits();
@@ -219,7 +298,7 @@ public final class DexScanner {
     Map<String, Object> output = new LinkedHashMap<>();
     output.put("findings", results); output.put("dexEntries", entries); output.put("methodsScanned", methods);
     output.put("elapsedMs", (System.nanoTime() - started) / 1_000_000L);
-    output.put("limitations", Arrays.asList("Direct DEX API references only; not exhaustive control-flow or runtime tracing.", "Reflection, dynamic loading, native code, custom licensing and server-side decisions are not resolved.", "Cryptographic checks are not analyzed. Scanning never modifies a package; changes happen only through explicit user edits in the patch engine.", "Java lines appear only when DEX debug positions exist; bytecode offsets are authoritative.", "Process and activity close APIs can represent normal navigation or affect other processes; execution is not proven.", "At most 100 direct caller sites per finding are shown; any truncation is marked."));
+    output.put("limitations", Arrays.asList("Direct DEX API references only; not exhaustive control-flow or runtime tracing.", "Reflection, dynamic loading, native code and server-side decisions are not resolved. String markers are static evidence only and do not prove a license decision.", "Cryptographic checks are not analyzed. Scanning never modifies a package; changes happen only through explicit user edits in the patch engine.", "Java lines appear only when DEX debug positions exist; bytecode offsets are authoritative.", "Process and activity close APIs can represent normal navigation or affect other processes; execution is not proven.", "At most 100 direct caller sites per finding are shown; any truncation is marked."));
     progress.update("Complete", dexes.size(), dexes.size());
     return output;
   }

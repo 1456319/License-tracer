@@ -20,7 +20,7 @@ export default function InspectScreen() {
   const matches = selectFindings(app.id);
   const report = currentReport();
   const licenses = matches.filter(f => f.category === 'Licensing').length;
-  const exits = matches.filter(f => f.category === 'Self-closing').length;
+  const exits = matches.filter(f => f.category === 'Process exit').length;
   const openFindings = (category?: string) => { tick(); router.navigate({ pathname: '/(tabs)/findings', params: { category: category ?? 'All', app: app.id, intent: String(++intent.current) } }); };
   return <><ScreenActions /><Page testID="inspect-screen">
     <View className="px-margin mb-group"><AnalysisActions /></View>
@@ -35,7 +35,7 @@ export default function InspectScreen() {
         <View className="flex-row gap-stack">
           <Pressable onPress={() => openFindings('Licensing')} accessibilityRole="button" accessibilityLabel={`${licenses} licensing findings`} className="flex-1 gap-item min-h-[64px] active:opacity-60"><Icon name="key" size={19} color={c.signal} /><Text className="text-terminal-foreground text-[22px] font-semibold">{licenses}<Text className="text-[12px] text-terminal-muted font-normal">  Licensing</Text></Text></Pressable>
           <View className="w-hairline bg-terminal-muted opacity-20" />
-          <Pressable onPress={() => openFindings('Self-closing')} accessibilityRole="button" accessibilityLabel={`${exits} self-closing findings`} className="flex-1 pl-item gap-item min-h-[64px] active:opacity-60"><Icon name="rectangle.portrait.and.arrow.right" size={19} color={c.signal} /><Text className="text-terminal-foreground text-[22px] font-semibold">{exits}<Text className="text-[12px] text-terminal-muted font-normal">  Self-closing</Text></Text></Pressable>
+          <Pressable onPress={() => openFindings('Process exit')} accessibilityRole="button" accessibilityLabel={`${exits} process exit findings`} className="flex-1 pl-item gap-item min-h-[64px] active:opacity-60"><Icon name="rectangle.portrait.and.arrow.right" size={19} color={c.signal} /><Text className="text-terminal-foreground text-[22px] font-semibold">{exits}<Text className="text-[12px] text-terminal-muted font-normal">  Process exit</Text></Text></Pressable>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={report ? 'Explore APK findings' : 'Explore sample findings'} onPress={() => openFindings()} className="bg-signal rounded-control min-h-[52px] px-inset flex-row items-center gap-item active:opacity-80"><Text className="flex-1 text-[15px] text-terminal font-semibold">{report ? 'Explore APK findings' : 'Explore sample findings'}</Text><Icon name="arrow.right" size={21} color={c.terminal} /></Pressable>
       </View>

@@ -1,9 +1,10 @@
-export type Category = 'Licensing' | 'Self-closing' | 'Lifecycle';
+export type Category = 'Licensing' | 'Process exit' | 'Activity close' | 'Lifecycle';
 export type InstructionRow = { o: number; t: string; d: string };
 export type Finding = {
   id: string; appId: string; category: Category; method: string; owner: string; signature: string;
   file: string; line: number | null; explanation: string; evidence: string; source: string[];
   origin?: 'apk'; dexEntry?: string; instructionOffset?: number; callersTruncated?: boolean;
+  kind?: 'api' | 'string';
   instructions?: InstructionRow[];
   callers: { method: string; owner: string; note: string }[];
 };
@@ -13,7 +14,7 @@ export const packages = [
   { id: 'pocket', name: 'Pocket Tasks', packageName: 'dev.example.pocket', version: '3.0.2', size: '5.1 MB', icon: 'checklist' as const, date: 'Dec 22, 14:30', file: 'pocket-tasks-3.0.2.apk' },
 ];
 const atlas: Finding[] = [
-  { id: 'atlas-exit', appId: 'atlas', category: 'Self-closing', method: 'closeIfSessionEnded()', owner: 'SessionActivity', signature: 'void closeIfSessionEnded(Session session)', file: 'dev/example/atlas/SessionActivity.java', line: 84,
+  { id: 'atlas-exit', appId: 'atlas', category: 'Activity close', method: 'closeIfSessionEnded()', owner: 'SessionActivity', signature: 'void closeIfSessionEnded(Session session)', file: 'dev/example/atlas/SessionActivity.java', line: 84,
     explanation: 'Closes the current activity when the sample session has ended. This is an explicit close, not an unhandled crash.', evidence: 'Activity.finish() is reached when session.isEnded() is true.',
     source: ['private void closeIfSessionEnded(Session session) {', '    if (session.isEnded()) {', '        finish();', '    }', '}'],
     callers: [{ method: 'onResume()', owner: 'SessionActivity', note: 'Activity returns to the foreground' }, { method: 'refreshSession()', owner: 'SessionController', note: 'Reads local session state' }, { method: 'closeIfSessionEnded()', owner: 'SessionActivity', note: 'Calls Activity.finish() at line 86' }] },
@@ -25,11 +26,11 @@ const atlas: Finding[] = [
     explanation: 'Displays an expired-plan message based on an existing entitlement state.', evidence: 'PlanState.EXPIRED selects the expired-plan view.',
     source: ['void showExpiredPlan(PlanState state) {', '    if (state == PlanState.EXPIRED) {', '        showExpiredMessage();', '    }', '}'],
     callers: [{ method: 'onStart()', owner: 'PlanActivity', note: 'Plan screen becomes visible' }, { method: 'showExpiredPlan()', owner: 'PlanActivity', note: 'Selects the informational view' }] },
-  { id: 'atlas-stack', appId: 'atlas', category: 'Self-closing', method: 'returnToLauncher()', owner: 'NavigationController', signature: 'void returnToLauncher(Activity activity)', file: 'dev/example/atlas/NavigationController.java', line: 112,
-    explanation: 'Finishes the activity’s task after the sample user chooses to leave. Other tasks are unaffected.', evidence: 'The leave action reaches Activity.finishAndRemoveTask().',
-    source: ['void returnToLauncher(Activity activity) {', '    activity.finishAndRemoveTask();', '}'],
-    callers: [{ method: 'onLeaveSelected()', owner: 'SessionActivity', note: 'User selects Leave' }, { method: 'returnToLauncher()', owner: 'NavigationController', note: 'Removes the current task' }] },
-  { id: 'atlas-result', appId: 'atlas', category: 'Self-closing', method: 'completeEditor()', owner: 'EditorActivity', signature: 'void completeEditor()', file: 'dev/example/atlas/EditorActivity.java', line: 158,
+  { id: 'atlas-stack', appId: 'atlas', category: 'Process exit', method: 'terminateIfTampered()', owner: 'NavigationController', signature: 'void terminateIfTampered(Session session)', file: 'dev/example/atlas/NavigationController.java', line: 112,
+    explanation: 'Kills the process when the sample session state fails its integrity check. A process exit ends every activity in the task, not just one screen.', evidence: 'System.exit(1) is reached when session.integrityCheck() is false.',
+    source: ['void terminateIfTampered(Session session) {', '    if (!session.integrityCheck()) {', '        System.exit(1);', '    }', '}'],
+    callers: [{ method: 'onResume()', owner: 'SessionActivity', note: 'Session state is checked when the activity resumes' }, { method: 'terminateIfTampered()', owner: 'NavigationController', note: 'Exits the process on a failed check' }] },
+  { id: 'atlas-result', appId: 'atlas', category: 'Activity close', method: 'completeEditor()', owner: 'EditorActivity', signature: 'void completeEditor()', file: 'dev/example/atlas/EditorActivity.java', line: 158,
     explanation: 'Returns a successful result and closes the editor. This is normal navigation, not a crash.', evidence: 'setResult(RESULT_OK) is followed by finish().',
     source: ['void completeEditor() {', '    setResult(RESULT_OK);', '    finish();', '}'],
     callers: [{ method: 'onSaveSelected()', owner: 'EditorActivity', note: 'Example document is saved' }, { method: 'completeEditor()', owner: 'EditorActivity', note: 'Returns to the parent screen' }] },
@@ -39,7 +40,7 @@ const atlas: Finding[] = [
     callers: [{ method: 'onStop()', owner: 'SessionActivity', note: 'Android lifecycle callback' }] },
 ];
 export const findings: Finding[] = [...atlas,
-  ...atlas.filter(f => ['Self-closing', 'Licensing'].includes(f.category)).slice(0, 3).map(f => ({ ...f, id: f.id.replace('atlas', 'tempo'), appId: 'tempo', file: f.file.replace('atlas', 'tempo') })),
+  ...atlas.filter(f => ['Activity close', 'Licensing', 'Process exit'].includes(f.category)).slice(0, 3).map(f => ({ ...f, id: f.id.replace('atlas', 'tempo'), appId: 'tempo', file: f.file.replace('atlas', 'tempo') })),
   ...atlas.filter(f => f.category !== 'Licensing').slice(0, 2).map(f => ({ ...f, id: f.id.replace('atlas', 'pocket'), appId: 'pocket', file: f.file.replace('atlas', 'pocket') })),
 ];
 export type FindingFilter = 'All' | Category | 'Saved';

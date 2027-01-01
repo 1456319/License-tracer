@@ -7,7 +7,7 @@ import { EmptyState, SegmentedControl } from '@/components/native';
 import { FindingRow, Icon, SampleNotice, ScreenActions, Separator, useContentInsets, EmptyWorkspace } from '@/components/inspection-ui';
 import { type FindingFilter, visiblePackages, selectFindings, setSamplesVisible, useInspection, currentReport } from '@/lib/inspection';
 import { useThemeColors } from '@/lib/theme';
-const filters: FindingFilter[] = ['All', 'Licensing', 'Self-closing', 'Lifecycle'];
+const filters: FindingFilter[] = ['All', 'Licensing', 'Process exit', 'Activity close', 'Lifecycle'];
 export default function FindingsScreen() {
   const state = useInspection();
   const params = useLocalSearchParams<{ category?: string; app?: string; intent?: string }>();

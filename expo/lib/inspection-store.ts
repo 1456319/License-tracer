@@ -1,5 +1,5 @@
 import { packages as examples, findings as sampleFindings, toggleSaved } from './inspection-data.ts';
-import { isScanReport, MAX_REPORT_CHARACTERS, retainReports, type InspectionPackage, type ScanReport } from './scan-report.ts';
+import { isScanReport, MAX_REPORT_CHARACTERS, migrateLegacyReport, retainReports, type InspectionPackage, type ScanReport } from './scan-report.ts';
 import { MAX_EDITS, validateEdits, type AppliedEdit, type PatchArtifact, type PatchEdit } from './patches.ts';
 import type { InspectionModule, RootResult, ScanProgress } from './native-inspection';
 
@@ -104,7 +104,8 @@ export function createInspectionStore(
       let reports: ScanReport[] = [];
       // Restore in newest-first order, skipping damaged and duplicate entries individually.
       for (const report of stored) {
-        if (isScanReport(report) && !reports.some(r => r.app.id === report.app.id)) reports.push(report);
+        const migrated = migrateLegacyReport(report);
+        if (isScanReport(migrated) && !reports.some(r => r.app.id === migrated.app.id)) reports.push(migrated);
         if (reports.length === 3) break;
       }
       if (reports.length) reports = retainReports(reports.slice(1), reports[0]);

@@ -11,7 +11,7 @@ function report(id = 'apk-1', installed = false) {
       size: '1 MB', icon: 'shippingbox', date: '2026-12-24T00:00:00Z', file: 'fixture.apk', sourceUri: 'content://fixture' },
     installed, methodsScanned: 3, elapsedMs: 10, dexEntries: [dexEntry], limitations: [],
     device: { model: 'Test', apiLevel: 35 },
-    findings: [{ id: id + '-0', appId: id, category: 'Self-closing', method: 'close()', owner: 'Main',
+    findings: [{ id: id + '-0', appId: id, category: 'Activity close', method: 'close()', owner: 'Main',
       signature: 'LMain;->close()V', file: 'Main.java', line: null, source: ['close()'], origin: 'apk',
       instructionOffset: 0, dexEntry, explanation: 'Example', evidence: 'Activity.finish()',
       instructions: [{ o: 0, t: 'const/4', d: 'const/4 0x0 (0)' }, { o: 1, t: 'invoke-virtual', d: 'invoke-virtual LMain;->close()V' }],

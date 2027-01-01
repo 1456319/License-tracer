@@ -32,7 +32,7 @@ export function isScanReport(value: unknown): value is ScanReport {
   return value.findings.every(f => {
     if (!object(f) || f.origin !== 'apk' || f.appId !== appId || !text(f.id) || !f.id.startsWith(appId + '-') || !/^\d{1,4}$/.test(f.id.slice(appId.length + 1)) || ids.has(f.id)) return false;
     ids.add(f.id);
-    return (f.category === 'Licensing' || f.category === 'Self-closing') &&
+    return (f.category === 'Licensing' || f.category === 'Process exit' || f.category === 'Activity close') &&
       ['method', 'owner', 'signature', 'file', 'explanation', 'evidence', 'dexEntry'].every(k => text(f[k])) &&
       value.dexEntries instanceof Array && value.dexEntries.includes(f.dexEntry) && integer(f.instructionOffset) &&
       (f.line === null || integer(f.line)) && strings(f.source) && f.source.length > 0 && typeof f.callersTruncated === 'boolean' &&
@@ -40,6 +40,20 @@ export function isScanReport(value: unknown): value is ScanReport {
       (f.instructions === undefined || (Array.isArray(f.instructions) && f.instructions.length <= 64 &&
         f.instructions.every(row => object(row) && integer(row.o) && text(row.t) && row.t.length >= 1 && row.t.length <= 32 && text(row.d) && row.d.length >= 1 && row.d.length <= 240)));
   });
+}
+
+const HARD_EXIT_REFERENCE = /(?:Ljava\/lang\/System;->exit|Ljava\/lang\/Runtime;->(?:exit|halt)|Landroid\/os\/Process;->(?:killProcess|sendSignal))/;
+
+/** Reports saved before the Self-closing split used one combined category.
+ *  Maps each legacy finding by its evidence text so saved reports stay loadable. */
+export function migrateLegacyReport(report: unknown): unknown {
+  if (!object(report) || !Array.isArray(report.findings)) return report;
+  for (const finding of report.findings) {
+    if (!object(finding) || finding.category !== 'Self-closing') continue;
+    const evidence = typeof finding.evidence === 'string' ? finding.evidence : '';
+    finding.category = HARD_EXIT_REFERENCE.test(evidence) ? 'Process exit' : 'Activity close';
+  }
+  return report;
 }
 
 export function filterFindings(data: Finding[], appId: string, category: FindingFilter = 'All', query = '', saved: string[] = []) {
