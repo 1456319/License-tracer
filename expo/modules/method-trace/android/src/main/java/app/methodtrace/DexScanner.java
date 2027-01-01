@@ -187,6 +187,7 @@ public final class DexScanner {
     Map<String, List<Map<String, Object>>> hits = new HashMap<>();
     Set<String> stringSeen = new HashSet<>();
     int[] instructionBudget = {512};
+    int[] activityBudget = {128};
     int methods = 0, instructions = 0;
     for (int d = 0; d < dexes.size(); d++) {
       progress.update("Finding API references", d + 1, dexes.size());
@@ -220,10 +221,11 @@ public final class DexScanner {
                 finding.put("file", cls.getSourceFile() == null ? cls.getType() : cls.getType() + " / " + cls.getSourceFile());
                 finding.put("line", line == null || line.getValue() <= 0 ? null : line.getValue()); finding.put("dexEntry", entries.get(d));
                 finding.put("instructionOffset", offset); finding.put("origin", "apk");
-                // Navigation-finish findings are noise at report scale; their evidence line
-                // stays authoritative and the shared instruction budget is reserved for
-                // licensing and process-exit findings the editor can actually patch.
-                List<Map<String, Object>> rows = "Activity close".equals(cat) ? new ArrayList<>() : listInstructions(impl, instructionBudget);
+                // Navigation-finish findings draw from a separate small budget so they cannot
+                // starve licensing and process-exit findings of editable instruction rows,
+                // while small methods (and the fixture edit flow) keep their rows listed.
+                int[] budget = "Activity close".equals(cat) ? activityBudget : instructionBudget;
+                List<Map<String, Object>> rows = listInstructions(impl, budget);
                 if (!rows.isEmpty()) finding.put("instructions", rows);
                 finding.put("explanation", "Static reference to " + targetSignature + ". This does not prove execution, a license failure, or a crash.");
                 finding.put("evidence", "The containing method directly invokes " + targetSignature + " at DEX code-unit offset 0x" + Integer.toHexString(offset) + ".");
